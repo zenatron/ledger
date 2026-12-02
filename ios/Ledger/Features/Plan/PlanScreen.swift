@@ -18,6 +18,22 @@ struct PlanScreen: View {
     @State private var showEnded = false
     @State private var ending: RecurringRule?
     @State private var changed = 0
+    @State private var sheet: PlanSheet?
+
+    private enum PlanSheet: Identifiable {
+        case newRule, editRule(RecurringRule), restartRule(RecurringRule)
+        case newBucket, editBucket(Bucket), moveMoney(Bucket)
+        var id: String {
+            switch self {
+            case .newRule: "newRule"
+            case .editRule(let r): "edit\(r.id)"
+            case .restartRule(let r): "restart\(r.id)"
+            case .newBucket: "newBucket"
+            case .editBucket(let b): "editBucket\(b.id)"
+            case .moveMoney(let b): "move\(b.id)"
+            }
+        }
+    }
 
     /// Debug builds: `-LedgerPlan buckets` or `-LedgerPlan calendar` at launch.
     private static var initialPart: Part {
@@ -66,12 +82,43 @@ struct PlanScreen: View {
                     }
                     .accessibilityLabel("Calendar")
                 }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { sheet = part == .recurring ? .newRule : .newBucket } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(page == nil)
+                    .accessibilityLabel(part == .recurring ? "New recurring charge" : "New bucket")
+                }
+            }
+            .sheet(item: $sheet) { s in
+                if let page {
+                    switch s {
+                    case .newRule: RecurringSheet(me: me, plan: page.recurring, mode: .create, onSaved: saved)
+                    case .editRule(let r): RecurringSheet(me: me, plan: page.recurring, mode: .edit(r), onSaved: saved)
+                    case .restartRule(let r): RecurringSheet(me: me, plan: page.recurring, mode: .restart(r), onSaved: saved)
+                    case .newBucket: BucketSheet(me: me, editing: nil, onSaved: saved)
+                    case .editBucket(let b): BucketSheet(me: me, editing: b, onSaved: saved)
+                    case .moveMoney(let b): MoveMoneySheet(me: me, bucket: b, onSaved: saved)
+                    }
+                }
             }
             .refreshable { await load() }
             .task { await load() }
             #if DEBUG
             .onAppear {
                 if UserDefaults.standard.string(forKey: "LedgerPlan") == "calendar", path.isEmpty { path.append(CalendarRoute()) }
+            }
+            // `-LedgerSheet newRule|editRule|newBucket` opens a form once the page is in.
+            .onChange(of: page == nil) { _, missing in
+                guard !missing, sheet == nil, let page else { return }
+                switch UserDefaults.standard.string(forKey: "LedgerSheet") {
+                case "newRule": sheet = .newRule
+                case "newBucket": sheet = .newBucket
+                case "editRule": if let r = page.recurring.rules.first(where: \.mine) { sheet = .editRule(r) }
+                default: break
+                }
             }
             #endif
             .onChange(of: Push.shared.arrivals) { Task { await load() } }
@@ -240,42 +287,48 @@ struct PlanScreen: View {
         let cat = category(of: rule, r)
         let detail = [rule.cadence, rule.nextAt.map { "next \(Format.day($0))" }, rule.bucketName]
             .compactMap { $0 }.joined(separator: " · ")
-        return HStack(spacing: 14) {
-            CategoryTile(emoji: cat?.icon, symbol: "repeat", size: 44,
-                         tint: cat.map { Palette.tint($0.color) }, symbolColor: cat.map { Palette.tint($0.color) })
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(rule.itemName)
-                        .font(Typeface.body(16))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                    if rule.paused { StateChip(text: "Paused") }
-                    if rule.awaitingCount > 0 { StateChip(text: "To confirm", color: Palette.pending, filled: true) }
-                }
-                Text(detail)
-                    .font(Typeface.body(13))
-                    .foregroundStyle(Palette.ink3)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Format.money(rule.amountMinor, rule.currency))
-                    .font(Typeface.body(16, .semibold))
-                    .foregroundStyle(Palette.ink)
-                if rule.monthlyMinor != rule.amountMinor {
-                    Text("~\(Format.money(rule.monthlyMinor, rule.currency))/mo")
-                        .font(Typeface.body(12))
+        return Button {
+            if rule.mine { sheet = .editRule(rule) }
+        } label: {
+            HStack(spacing: 14) {
+                CategoryTile(emoji: cat?.icon, symbol: "repeat", size: 44,
+                             tint: cat.map { Palette.tint($0.color) }, symbolColor: cat.map { Palette.tint($0.color) })
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(rule.itemName)
+                            .font(Typeface.body(16))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                        if rule.paused { StateChip(text: "Paused") }
+                        if rule.awaitingCount > 0 { StateChip(text: "To confirm", color: Palette.pending, filled: true) }
+                    }
+                    Text(detail)
+                        .font(Typeface.body(13))
                         .foregroundStyle(Palette.ink3)
+                        .lineLimit(2)
                 }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(Format.money(rule.amountMinor, rule.currency))
+                        .font(Typeface.body(16, .semibold))
+                        .foregroundStyle(Palette.ink)
+                    if rule.monthlyMinor != rule.amountMinor {
+                        Text("~\(Format.money(rule.monthlyMinor, rule.currency))/mo")
+                            .font(Typeface.body(12))
+                            .foregroundStyle(Palette.ink3)
+                    }
+                }
+                .monospacedDigit()
             }
-            .monospacedDigit()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .opacity(rule.paused ? 0.7 : 1)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .opacity(rule.paused ? 0.7 : 1)
-        .contentShape(Rectangle())
+        .buttonStyle(RowPressStyle())
         .contextMenu {
             if rule.mine {
+                Button { sheet = .editRule(rule) } label: { Label("Edit", systemImage: "pencil") }
                 if rule.paused {
                     Button { Task { await act("resume", rule) } } label: { Label("Resume", systemImage: "play") }
                 } else {
@@ -339,6 +392,19 @@ struct PlanScreen: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if rule.mine { sheet = .restartRule(rule) } }
+                        .contextMenu {
+                            if rule.mine {
+                                Button { sheet = .restartRule(rule) } label: {
+                                    Label("Start again…", systemImage: "arrow.clockwise")
+                                }
+                            }
+                            Button {
+                                path.append(LedgerFilter(title: rule.itemName, subtitle: "Charges", items: [
+                                    .init(name: "q", value: rule.itemName), .init(name: "recurring", value: "1")]))
+                            } label: { Label("Show charges", systemImage: "list.bullet") }
+                        }
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -420,57 +486,72 @@ struct PlanScreen: View {
 
     private func bucketRow(_ b: Bucket) -> some View {
         let c = color(of: b)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 14) {
-                Circle()
-                    .fill(c.opacity(0.2))
-                    .overlay { if let icon = b.icon, !icon.isEmpty { Text(icon).font(.system(size: 18)) } else { Circle().fill(c).frame(width: 16, height: 16) } }
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(b.name).font(Typeface.body(16)).foregroundStyle(Palette.ink).lineLimit(1)
-                        if b.status == "paused" { StateChip(text: "Paused") }
-                        if b.balanceMinor < 0 { StateChip(text: "Overdrawn", color: Palette.pending, filled: true) }
-                    }
-                    Text(cadenceLine(b))
-                        .font(Typeface.body(13))
-                        .foregroundStyle(Palette.ink3)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: 8)
-                Text(Format.money(b.balanceMinor, b.currency))
-                    .font(Typeface.body(16, .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(b.balanceMinor < 0 ? Palette.pending : Palette.ink)
-            }
-            if let goal = b.goalCapMinor, goal > 0 {
-                let share = min(1, max(0, Double(b.balanceMinor) / Double(goal)))
-                VStack(spacing: 4) {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Palette.surface2)
-                            Capsule().fill(c).frame(width: geo.size.width * share)
+        return Button {
+            if b.mine { sheet = .editBucket(b) }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 14) {
+                    Circle()
+                        .fill(c.opacity(0.2))
+                        .overlay { if let icon = b.icon, !icon.isEmpty { Text(icon).font(.system(size: 18)) } else { Circle().fill(c).frame(width: 16, height: 16) } }
+                        .frame(width: 44, height: 44)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(b.name).font(Typeface.body(16)).foregroundStyle(Palette.ink).lineLimit(1)
+                            if b.status == "paused" { StateChip(text: "Paused") }
+                            if b.balanceMinor < 0 { StateChip(text: "Overdrawn", color: Palette.pending, filled: true) }
                         }
+                        Text(cadenceLine(b))
+                            .font(Typeface.body(13))
+                            .foregroundStyle(Palette.ink3)
+                            .lineLimit(2)
                     }
-                    .frame(height: 6)
-                    HStack {
-                        Text("\(Int((share * 100).rounded()))% of \(Format.money(goal, b.currency))")
-                        Spacer()
-                        if let who = b.memberName { Text(who) }
-                    }
-                    .font(Typeface.body(12))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.ink3)
+                    Spacer(minLength: 8)
+                    Text(Format.money(b.balanceMinor, b.currency))
+                        .font(Typeface.body(16, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(b.balanceMinor < 0 ? Palette.pending : Palette.ink)
                 }
-                .padding(.leading, 58)
+                if let goal = b.goalCapMinor, goal > 0 {
+                    let share = min(1, max(0, Double(b.balanceMinor) / Double(goal)))
+                    VStack(spacing: 4) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Palette.surface2)
+                                Capsule().fill(c).frame(width: geo.size.width * share)
+                            }
+                        }
+                        .frame(height: 6)
+                        HStack {
+                            Text("\(Int((share * 100).rounded()))% of \(Format.money(goal, b.currency))")
+                            Spacer()
+                            if let who = b.memberName { Text(who) }
+                        }
+                        .font(Typeface.body(12))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink3)
+                    }
+                    .padding(.leading, 58)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .opacity(b.status == "paused" ? 0.7 : 1)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .opacity(b.status == "paused" ? 0.7 : 1)
-        .contentShape(Rectangle())
+        .buttonStyle(RowPressStyle())
         .contextMenu {
+            if b.mine {
+                Button { sheet = .moveMoney(b) } label: { Label("Move money…", systemImage: "arrow.left.arrow.right") }
+                Button { sheet = .editBucket(b) } label: { Label("Edit", systemImage: "pencil") }
+                if b.status == "paused" {
+                    Button { Task { await bucketAct("resume", b) } } label: { Label("Resume", systemImage: "play") }
+                } else {
+                    Button { Task { await bucketAct("pause", b) } } label: { Label("Pause", systemImage: "pause") }
+                }
+                Divider()
+            }
             Button {
                 UIPasteboard.general.string = "\(b.name): \(Format.money(b.balanceMinor, b.currency))"
                 Haptics.tap()
@@ -498,6 +579,24 @@ struct PlanScreen: View {
             errorText = nil
         } catch is CancellationError {
         } catch {
+            session.handle(error)
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func saved() {
+        changed += 1
+        Task { await load() }
+    }
+
+    private func bucketAct(_ action: String, _ b: Bucket) async {
+        guard let api = session.api else { return }
+        do {
+            try await api.act("buckets", action, ["bucketId": b.id])
+            changed += 1
+            await load()
+        } catch {
+            Haptics.error()
             session.handle(error)
             errorText = error.localizedDescription
         }
@@ -564,6 +663,10 @@ struct EmptyCard: View {
 extension APIClient {
     /// Run one of a web page's form actions through the API.
     func act(_ path: String, _ action: String, _ fields: [String: String]) async throws {
+        try await act(path, action, fields: fields.mapValues { .one($0) })
+    }
+
+    func act(_ path: String, _ action: String, fields: [String: FormValue]) async throws {
         let _: ActionOK = try await post(path, json: FormAction(action: action, fields: fields))
     }
 }

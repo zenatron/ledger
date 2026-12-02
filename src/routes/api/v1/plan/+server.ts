@@ -1,7 +1,8 @@
 /**
  * GET — the Plan tab: the web's Recurring and Buckets loads, side by side.
- * POST — a recurring rule's own actions (`{ action, fields: { ruleId } }`):
- * pause, resume, end. The rule must be the token member's, as on the web.
+ * POST — the Recurring form's actions (`{ action, fields }`): create, edit,
+ * pause, resume, end, restart, remove. Every one but create acts only on the
+ * token member's own rule, as on the web.
  */
 import * as recurring from '../../../w/[workspace]/recurring/handlers';
 import * as buckets from '../../../w/[workspace]/buckets/handlers';
@@ -20,5 +21,13 @@ export const GET: RequestHandler = (event) =>
 
 export const POST: RequestHandler = (event) =>
 	api(event, 'write', (ctx) =>
-		runAction(ctx, event.request, recurring.actions, ['pause', 'resume', 'end'])
+		runAction(ctx, event.request, recurring.actions, [
+			'create',
+			'edit',
+			'pause',
+			'resume',
+			'end',
+			'restart',
+			'remove'
+		])
 	);

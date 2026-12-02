@@ -33,6 +33,7 @@ const ledger = await import('../../routes/api/v1/ledger/+server');
 const plan = await import('../../routes/api/v1/plan/+server');
 const income = await import('../../routes/api/v1/income/+server');
 const calendar = await import('../../routes/api/v1/calendar/+server');
+const bucketsApi = await import('../../routes/api/v1/buckets/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -268,7 +269,88 @@ describe('Plan, calendar and Income', () => {
 
 	it('refuses an action that is not on the allow-list', async () => {
 		const s = await seed();
-		const r = await call(plan.POST, s.ownerToken, 'POST', { action: 'create', fields: {} });
+		const r = await call(plan.POST, s.ownerToken, 'POST', { action: 'delete_everything', fields: {} });
 		expect(r.status).toBe(400);
+	});
+});
+
+describe('Plan writes', () => {
+	it('creates a weekly charge on chosen weekdays, edits it, and keeps others out', async () => {
+		const s = await seed();
+		const today = new Date().toISOString().slice(0, 10);
+		const made = await call(plan.POST, s.ownerToken, 'POST', {
+			action: 'create',
+			fields: {
+				itemName: 'Cleaner',
+				amount: '60',
+				freq: 'weekly',
+				interval: '1',
+				weekDay: ['1', '4'],
+				startDate: today,
+				autoComplete: true
+			}
+		});
+		expect(made.status).toBe(200);
+
+		let p = await call(plan.GET, s.ownerToken, 'GET');
+		const rule = p.json.recurring.rules[0];
+		expect(rule).toMatchObject({
+			itemName: 'Cleaner',
+			amountMinor: 6000,
+			freq: 'weekly',
+			mine: true
+		});
+		expect(rule.byDay).toEqual([1, 4]);
+		expect(rule.cadence).toBe('Every week on Mon and Thu');
+
+		const edited = await call(plan.POST, s.ownerToken, 'POST', {
+			action: 'edit',
+			fields: { ruleId: rule.id, itemName: 'Cleaner', amount: '65', autoComplete: true }
+		});
+		expect(edited.status).toBe(200);
+		p = await call(plan.GET, s.ownerToken, 'GET');
+		expect(p.json.recurring.rules[0].amountMinor).toBe(6500);
+
+		const theirs = await call(plan.POST, s.kidToken, 'POST', {
+			action: 'pause',
+			fields: { ruleId: rule.id }
+		});
+		expect(theirs.status).toBe(422);
+	});
+
+	it('creates a bucket, takes money out of it, and refuses another member', async () => {
+		const s = await seed();
+		const today = new Date().toISOString().slice(0, 10);
+		const made = await call(bucketsApi.POST, s.ownerToken, 'POST', {
+			action: 'create',
+			fields: {
+				name: 'Holiday',
+				amount: '100',
+				freq: 'monthly',
+				interval: '1',
+				monthDay: '1',
+				startDate: today,
+				goalCap: '1200',
+				color: '#0A84FF'
+			}
+		});
+		expect(made.status).toBe(200);
+		let p = await call(plan.GET, s.ownerToken, 'GET');
+		const bucket = p.json.buckets.buckets[0];
+		expect(bucket).toMatchObject({ name: 'Holiday', goalCapMinor: 120000, color: '#0A84FF' });
+
+		const added = await call(bucketsApi.POST, s.ownerToken, 'POST', {
+			action: 'adjust',
+			fields: { bucketId: bucket.id, amount: '40', type: 'adjustment' }
+		});
+		expect(added.status).toBe(200);
+		p = await call(plan.GET, s.ownerToken, 'GET');
+		expect(p.json.buckets.buckets[0].balanceMinor).toBe(bucket.balanceMinor + 4000);
+
+		const theirs = await call(bucketsApi.POST, s.kidToken, 'POST', {
+			action: 'archive',
+			fields: { bucketId: bucket.id }
+		});
+		expect(theirs.status).toBe(422);
 	});
 });

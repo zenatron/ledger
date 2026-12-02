@@ -39,6 +39,13 @@ nonisolated struct RecurringPlan: Decodable, Sendable {
     let rules: [RecurringRule]
     let past: [RecurringRule]
     let categories: [Category]
+    /// Active buckets the token member may charge a rule to.
+    let buckets: [BucketRef]
+}
+
+nonisolated struct BucketRef: Decodable, Sendable, Hashable, Identifiable {
+    let id: String
+    let name: String
 }
 
 nonisolated struct RecurringRule: Decodable, Sendable, Hashable, Identifiable {
@@ -51,11 +58,17 @@ nonisolated struct RecurringRule: Decodable, Sendable, Hashable, Identifiable {
     let cadence: String
     let nextAt: Date?
     let status: String
+    let autoComplete: Bool
     let awaitingCount: Int
     let categoryId: String?
+    let bucketId: String?
     let bucketName: String?
     let mine: Bool
     let freq: String
+    let interval: Int
+    let monthDay: Int?
+    let byDay: [Int]
+    let startDate: String?
     // Ended rules only.
     let endedAt: Date?
     let lifetimeMinor: Int?
@@ -96,6 +109,11 @@ nonisolated struct Bucket: Decodable, Sendable, Hashable, Identifiable {
     let nextAccrualAt: Date?
     let everAccrued: Bool
     let cadence: String
+    let freq: String
+    let interval: Int
+    let byDay: [Int]
+    let monthDay: Int?
+    let startDate: String?
 }
 
 nonisolated struct CalendarMonth: Decodable, Sendable {
@@ -158,10 +176,26 @@ nonisolated struct IncomeEntry: Decodable, Sendable, Hashable, Identifiable {
     let monthDay: Int?
 }
 
-/// A web form action, run through the API: `{ action, fields }`.
+/// A web form action, run through the API: `{ action, fields }`. A list
+/// repeats the key, as a group of checkboxes does (`weekDay`).
 nonisolated struct FormAction: Encodable, Sendable {
     let action: String
-    let fields: [String: String]
+    let fields: [String: FormValue]
+}
+
+nonisolated enum FormValue: Encodable, Sendable, ExpressibleByStringLiteral {
+    case one(String)
+    case many([String])
+
+    init(stringLiteral value: String) { self = .one(value) }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .one(let v): try c.encode(v)
+        case .many(let v): try c.encode(v)
+        }
+    }
 }
 
 nonisolated struct ActionOK: Decodable, Sendable {

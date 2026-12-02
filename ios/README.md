@@ -108,7 +108,7 @@ scripts/        icon generator, TestFlight upload
 Plan, the calendar and Income are served by the web pages' own loads and form
 actions (`src/lib/server/api/web-handlers.ts`), so their figures can't drift
 from the web. Debug builds accept `-LedgerTab 2` (and `-LedgerPlan buckets` or
-`-LedgerPlan calendar`) at launch to open straight onto a screen:
+`-LedgerPlan calendar`, and `-LedgerSheet newRule|editRule|newBucket`) at launch to open straight onto a screen:
 
 ```bash
 xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
@@ -124,5 +124,5 @@ xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 - [x] Hold menus (preview, approve/deny, copy, share, "more like this"), haptics on every state change, tab and icon badge for requests waiting on you, full-screen photo viewer
 - [x] Plan: recurring by cadence with the category ribbon and filter chips, pause/resume/end your own charges, ended charges with what they cost; buckets and allowances; the month calendar with a coming-up list (swipe to step months)
 - [x] Income: monthly and one-off, by person; add, edit and remove your own entries
-- [ ] Create and edit recurring rules and buckets in the app (on the web for now)
+- [x] Create, edit, start again and delete recurring charges (schedule editor with weekdays, day of month, backfill); create, edit, pause, archive buckets and move money in or out
 - [ ] Offline cache, Safe to Spend widget, Face ID to reveal

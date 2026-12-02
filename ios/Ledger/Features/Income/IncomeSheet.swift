@@ -178,17 +178,9 @@ struct IncomeSheet: View {
         }
     }
 
-    /// The household's calendar, so "the 1st" means their 1st.
-    private var calendar: Calendar {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: me.workspace.timezone) ?? .current
-        return c
-    }
+    private var calendar: Calendar { me.calendar }
 
-    private var dateString: String {
-        let p = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", p.year ?? 2000, p.month ?? 1, p.day ?? 1)
-    }
+    private var dateString: String { me.ymd(date) }
 
     private var summary: String {
         if repeatMonthly {
@@ -211,29 +203,10 @@ struct IncomeSheet: View {
     private func prefill() {
         guard let e = editing, amount.isEmpty else { return }
         source = e.source
-        amount = Self.decimal(e.amountMinor, e.currency)
+        amount = MoneyField.decimal(e.amountMinor, e.currency)
         repeatMonthly = e.recurring
-        let parts = e.receivedDate.split(separator: "-").compactMap { Int($0) }
-        if parts.count == 3, let d = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) {
-            date = d
-        }
+        if let d = me.date(ymd: e.receivedDate) { date = d }
         monthDay = e.monthDay ?? 1
-    }
-
-    /// Minor units → "4200.00", the form's own decimal input.
-    private static func decimal(_ minor: Int, _ currency: String) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.currencyCode = currency
-        let digits = f.maximumFractionDigits
-        let value = Decimal(minor) / pow(10, digits)
-        let plain = NumberFormatter()
-        plain.numberStyle = .decimal
-        plain.usesGroupingSeparator = false
-        plain.minimumFractionDigits = digits
-        plain.maximumFractionDigits = digits
-        plain.decimalSeparator = "."
-        return plain.string(from: value as NSDecimalNumber) ?? ""
     }
 
     private func save() async {
