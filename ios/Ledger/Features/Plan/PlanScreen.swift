@@ -19,6 +19,7 @@ struct PlanScreen: View {
     @State private var ending: RecurringRule?
     @State private var changed = 0
     @State private var sheet: PlanSheet?
+    @State private var archiving: Bucket?
 
     private enum PlanSheet: Identifiable {
         case newRule, editRule(RecurringRule), restartRule(RecurringRule)
@@ -132,6 +133,15 @@ struct PlanScreen: View {
             }
             .navigationDestination(for: PurchaseItem.self) { item in
                 PurchaseDetailScreen(id: item.id, initial: item, me: me)
+            }
+            .confirmationDialog(
+                "Archive \(archiving?.name ?? "this bucket")?",
+                isPresented: Binding(get: { archiving != nil }, set: { if !$0 { archiving = nil } }),
+                titleVisibility: .visible, presenting: archiving
+            ) { b in
+                Button("Archive", role: .destructive) { Task { await bucketAct("archive", b) } }
+            } message: { _ in
+                Text("Its balance and history stay, but it stops accruing.")
             }
             .confirmationDialog(
                 "End \(ending?.itemName ?? "this charge")?",
@@ -549,6 +559,9 @@ struct PlanScreen: View {
                     Button { Task { await bucketAct("resume", b) } } label: { Label("Resume", systemImage: "play") }
                 } else {
                     Button { Task { await bucketAct("pause", b) } } label: { Label("Pause", systemImage: "pause") }
+                }
+                if !b.isAllowance {
+                    Button(role: .destructive) { archiving = b } label: { Label("Archive…", systemImage: "archivebox") }
                 }
                 Divider()
             }

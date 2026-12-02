@@ -60,3 +60,34 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Ledger/Ledger.entitlements
+  LedgerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: LedgerUITests
+    dependencies:
+      - target: Ledger
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.pvi.ledger.uitests
+        # XCTest's overrides are nonisolated; UI tests run on the main thread anyway.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Ledger:
+    build:
+      targets:
+        Ledger: all
+        LedgerUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - LedgerUITests
+    archive:
+      config: Release
+

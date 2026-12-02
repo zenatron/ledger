@@ -25,10 +25,13 @@ enum Palette {
     static let seal = dynamic(0x7D3AB7, 0xB97DF7)
     static let info = dynamic(0x006AC0, 0x4BA3F7)
 
-    static func dynamic(
+    /// `nonisolated`, closure included: SwiftUI resolves dynamic colours on its
+    /// render thread mid-animation, and the module's main-actor default made
+    /// that a runtime isolation trap (a crash on opening a sheet or a menu).
+    nonisolated static func dynamic(
         _ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1
     ) -> Color {
-        Color(UIColor { traits in
+        Color(UIColor { @Sendable traits in
             traits.userInterfaceStyle == .dark
                 ? UIColor(hex: dark, alpha: darkAlpha)
                 : UIColor(hex: light, alpha: lightAlpha)
@@ -37,15 +40,15 @@ enum Palette {
 
     /// A workspace accent. The stored hex is tuned for paper; on espresso it is
     /// lifted 18% toward white, as the web app does, so it stays legible.
-    static func accent(hex: String) -> Color {
+    nonisolated static func accent(hex: String) -> Color {
         let base = UIColor(hexString: hex) ?? UIColor(hex: 0xC9700A)
-        return Color(UIColor { traits in
+        return Color(UIColor { @Sendable traits in
             traits.userInterfaceStyle == .dark ? base.mixed(with: .white, amount: 0.18) : base
         })
     }
 }
 
-extension UIColor {
+nonisolated extension UIColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(
             red: CGFloat((hex >> 16) & 0xFF) / 255,

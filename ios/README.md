@@ -27,6 +27,20 @@ Pick an iPhone simulator and run. To try it against a local server, start the
 web app with `DEV_MODE=true` (it signs every visitor in as the dev user) and
 enter `http://localhost:5173` as the server.
 
+## UI tests
+
+`LedgerUITests` taps through the Plan and Income forms in the simulator:
+income add/edit/remove; a weekly charge created, paused, resumed, ended,
+started again and deleted; a bucket created, topped up and archived. They run
+against the server the simulator is signed in to (use a dev server), name
+everything "UITest …", and clean up after themselves and after any run that
+was interrupted.
+
+```bash
+xcodebuild test -project Ledger.xcodeproj -scheme Ledger \
+  -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
 ## Signing in
 
 1. The app asks for your server's address and checks `/healthz`.
