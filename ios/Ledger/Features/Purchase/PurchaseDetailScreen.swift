@@ -2,11 +2,11 @@ import MapKit
 import PhotosUI
 import SwiftUI
 
-/// One purchase, front-page style, as the web's detail page: the amount as the
-/// headline, the decision one tap away, the details as ruled lines, then
-/// whatever this member may do with it — confirm what was paid, record a
-/// refund, sleep on it, ask again, annotate, cancel, remove — and the history.
-/// What is offered comes from the server (`can`), decided by the page's rules.
+/// One purchase, front-page style: the amount as the headline, the details as
+/// ruled lines, the history beneath. The one next step it's waiting on sits in
+/// a bar at the bottom; the rarer moves (refund, sleep on it, cancel, delete)
+/// are behind the toolbar's ellipsis; anything needing a figure or a word
+/// opens a half sheet. What is offered comes from the server (`can`).
 struct PurchaseDetailScreen: View {
     let id: String
     /// The row it was opened from, for an instant first paint; nil from a notification.
@@ -25,24 +25,17 @@ struct PurchaseDetailScreen: View {
     @State private var decided = 0
     @State private var viewing: PurchaseDetail.Image?
 
-    // The page's own forms.
-    @State private var finalAmount = ""
-    @State private var finalDate = Date.now
-    @State private var refundAmount = ""
-    @State private var denialAction: DenialAction?
-    @State private var denialNote = ""
-    @State private var holdKind: HoldKind?
+    // Inline edits and confirmations.
     @State private var editingNote = false
     @State private var noteDraft = ""
     @State private var editingMerchant = false
     @State private var merchantDraft = ""
     @State private var editing = false
+    @State private var form: PurchaseForm.Kind?
     @State private var confirming: Confirm?
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var done = 0
 
-    private enum DenialAction { case appeal, override }
-    private enum HoldKind: Identifiable { case hold, extend; var id: Self { self } }
     private enum Confirm: Identifiable {
         case cancel, delete, letGo, unseal, removePhoto
         var id: Self { self }
@@ -78,11 +71,7 @@ struct PurchaseDetailScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 masthead
 
-                if item.state == .held, let detail { heldCard(detail).padding(.top, 20) }
-
-                decision.padding(.top, 24)
-
-                if can.appeal || can.overrideDenial { denialCard.padding(.top, 20) }
+                if item.state == .held { heldNote.padding(.top, 20) }
 
                 if let errorText {
                     Text(errorText)
@@ -93,37 +82,13 @@ struct PurchaseDetailScreen: View {
 
                 photos.padding(.top, 24)
 
-                if item.sealed, let detail { sealedCard(detail).padding(.top, 20) }
+                if item.sealed, let detail { sealedNote(detail).padding(.top, 20) }
 
                 details
 
                 if let place = detail?.place {
                     PlaceMap(place: place).padding(.top, 24)
                 }
-
-                VStack(spacing: 14) {
-                    if can.complete { completeCard }
-                    if can.refund { refundCard }
-                    if can.cancel {
-                        Button("Cancel this purchase") { confirming = .cancel }
-                            .font(Typeface.body(15, .medium))
-                            .foregroundStyle(Palette.ink3)
-                            .padding(.top, 4)
-                    }
-                    if can.delete {
-                        Button { confirming = .delete } label: {
-                            Text("Remove this entry")
-                                .font(Typeface.body(15, .semibold))
-                                .foregroundStyle(Palette.deny)
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 11)
-                                .background(Capsule().fill(Palette.deny.opacity(0.12)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 24)
 
                 if let history = detail?.history, !history.isEmpty {
                     Overline(text: "History").padding(.top, 28).padding(.bottom, 12)
@@ -137,6 +102,19 @@ struct PurchaseDetailScreen: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
+        // The one next step this purchase is waiting on, within reach of a thumb.
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        // One bar at the bottom, not two: while it waits on you, the tabs step aside.
+        .toolbar(hasNextStep ? .hidden : .automatic, for: .tabBar)
+        .animation(.snappy(duration: 0.25), value: hasNextStep)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { moreMenu } }
+        .sheet(item: $form) { kind in
+            if let detail {
+                PurchaseForm(kind: kind, detail: detail, me: me) { fields in
+                    try await perform(kind.action, fields)
+                }
+            }
+        }
         .fullScreenCover(item: $viewing) { img in PhotoViewer(blobId: img.blobId) }
         .sheet(isPresented: $editing) {
             if let detail {
@@ -163,17 +141,6 @@ struct PurchaseDetailScreen: View {
             TextField("Shop or service", text: $merchantDraft)
             Button("Save") { Task { await act("merchant", ["merchantName": merchantDraft]) } }
             Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog(holdKind == .extend ? "Wait more" : "Sleep on it",
-                            isPresented: Binding(get: { holdKind != nil }, set: { if !$0 { holdKind = nil } }),
-                            titleVisibility: .visible, presenting: holdKind) { kind in
-            ForEach(Self.holdStops, id: \.days) { stop in
-                Button(stop.label) {
-                    Task { await act(kind == .extend ? "extendHold" : "hold", ["days": String(stop.days)], success: true) }
-                }
-            }
-        } message: { kind in
-            Text(kind == .extend ? "Give it more time." : "Pause it, and decide when it wakes.")
         }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { c in
@@ -266,135 +233,142 @@ struct PurchaseDetailScreen: View {
         return "\(verb) \(item.requester.name)\(when)"
     }
 
-    // MARK: deciding, sleeping, answering a denial
+    // MARK: the next step, and everything else
 
+    private var hasNextStep: Bool {
+        let mayDecide = (detail?.can.decide ?? item.canDecide) && me.canApprove && item.state == .pendingApproval
+        return mayDecide || can.complete || can.manageHold || can.appeal || can.overrideDenial
+    }
+
+    /// What this purchase is waiting on, if it's waiting on this member: the
+    /// state machine has at most one or two next steps, so they get the bar.
     @ViewBuilder
-    private var decision: some View {
-        // An older server sends no `can`: fall back to what the row says.
-        let mayDecide = detail?.can.decide ?? (item.canDecide && me.canApprove)
-        if item.state == .pendingApproval && mayDecide && me.canApprove {
+    private var actionBar: some View {
+        let mayDecide = (detail?.can.decide ?? item.canDecide) && me.canApprove && item.state == .pendingApproval
+        let ready = detail?.heldReady ?? false
+        if hasNextStep {
             HStack(spacing: 10) {
-                Button { Task { await decide(approve: true) } } label: {
-                    Label("Approve", systemImage: "checkmark")
-                }
-                .buttonStyle(AccentButtonStyle())
-                Button("Deny") {
-                    denyReason = ""
-                    askDeny = true
-                }
-                .buttonStyle(OutlineButtonStyle(tint: Palette.deny))
-                .frame(width: 96)
-                if can.hold {
-                    Button { holdKind = .hold } label: {
-                        Image(systemName: "moon").font(.system(size: 18, weight: .medium))
+                if mayDecide {
+                    Button(role: .destructive) { denyReason = ""; askDeny = true } label: {
+                        Text("Deny").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(OutlineButtonStyle(tint: Palette.seal))
-                    .frame(width: 56)
-                    .accessibilityLabel("Sleep on it")
+                    .buttonStyle(.glass)
+                    .tint(Palette.deny)
+                    Button { Task { await decide(approve: true) } } label: {
+                        Label("Approve", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(Palette.approve)
+                } else if can.complete {
+                    Button { form = .complete } label: {
+                        Label("Mark as Bought", systemImage: "bag.badge.checkmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                } else if can.manageHold {
+                    holdMenu(extend: true) { Text(ready ? "Wait More" : "Sleep Longer").frame(maxWidth: .infinity) }
+                        .buttonStyle(.glass)
+                    Button { Task { await act("wake", [:], success: true) } } label: {
+                        Text(ready ? "Buy It" : "Wake Now").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(Palette.seal)
+                } else {
+                    if can.appeal {
+                        Button { form = .appeal } label: { Text("Ask Again").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glassProminent)
+                    }
+                    if can.overrideDenial {
+                        Button { form = .override } label: { Text("Allow It").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glassProminent)
+                            .tint(Palette.approve)
+                    }
                 }
             }
+            .font(Typeface.body(17, .semibold))
+            .controlSize(.large)
             .disabled(busy)
-        } else if can.hold {
-            Button { holdKind = .hold } label: {
-                Label("Sleep on it", systemImage: "moon")
-                    .font(Typeface.body(15, .semibold))
-                    .foregroundStyle(Palette.seal)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.seal.opacity(0.1)))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.seal.opacity(0.26)))
-            }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
         }
     }
 
-    private func heldCard(_ d: PurchaseDetail) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "moon.fill").font(.system(size: 18)).foregroundStyle(Palette.seal)
-                VStack(alignment: .leading, spacing: 2) {
-                    if let until = item.heldUntil {
-                        Text(d.heldReady ? "Time to decide" : "Sleeping until \(Self.longDay(until))")
-                            .font(Typeface.body(15, .semibold))
-                            .foregroundStyle(Palette.seal)
-                        Text(Self.heldLeft(until))
-                            .font(Typeface.body(13))
-                            .foregroundStyle(Palette.ink3)
+    /// The rarer moves, where iOS keeps them: behind the toolbar's ellipsis.
+    private var moreMenu: some View {
+        Menu {
+            if can.edit {
+                Button { editing = true } label: { Label("Edit Item and Amount", systemImage: "pencil") }
+            }
+            if can.hold {
+                holdMenu(extend: false) { Label("Sleep On It", systemImage: "moon") }
+            }
+            if can.manageHold {
+                Button(role: .destructive) { confirming = .letGo } label: { Label("Let It Go", systemImage: "xmark.circle") }
+            }
+            if can.refund {
+                Button { form = .refund } label: { Label("Record a Refund", systemImage: "arrow.uturn.backward") }
+            }
+            if can.unseal {
+                Button { confirming = .unseal } label: { Label("Reveal Now", systemImage: "lock.open") }
+            }
+            Section {
+                Button {
+                    UIPasteboard.general.string = Format.money(item.amountMinor, item.currency)
+                    Haptics.tap()
+                } label: { Label("Copy Amount", systemImage: "doc.on.doc") }
+                ShareLink(item: "\(item.itemName) · \(Format.money(item.amountMinor, item.currency))") {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            if can.cancel || can.delete {
+                Section {
+                    if can.cancel {
+                        Button(role: .destructive) { confirming = .cancel } label: {
+                            Label("Cancel Purchase", systemImage: "xmark")
+                        }
+                    }
+                    if can.delete {
+                        Button(role: .destructive) { confirming = .delete } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
                     }
                 }
             }
-            if can.manageHold {
-                HStack(spacing: 8) {
-                    if d.heldReady {
-                        Button("Buy it") { Task { await act("wake", [:], success: true) } }
-                            .buttonStyle(AccentButtonStyle(compact: true))
-                        Button("Wait more") { holdKind = .extend }
-                            .buttonStyle(OutlineButtonStyle(tint: Palette.ink2))
-                    } else {
-                        Button("Wake it now") { Task { await act("wake", [:], success: true) } }
-                            .buttonStyle(OutlineButtonStyle(tint: Palette.ink2))
-                    }
-                    Button("Let it go") { confirming = .letGo }
-                        .buttonStyle(OutlineButtonStyle(tint: Palette.deny))
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
+    }
+
+    /// The web's "sleep on it" stops, as a native submenu.
+    private func holdMenu<L: View>(extend: Bool, @ViewBuilder label: () -> L) -> some View {
+        Menu(content: {
+            ForEach(Self.holdStops, id: \.days) { stop in
+                Button(stop.label) {
+                    Task { await act(extend ? "extendHold" : "hold", ["days": String(stop.days)], success: true) }
                 }
-                .font(Typeface.body(14, .semibold))
+            }
+        }, label: label)
+    }
+
+    /// Asleep: when it wakes. Waking and letting go are in the bar and the menu.
+    private var heldNote: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon.fill").font(.system(size: 18)).foregroundStyle(Palette.seal)
+            VStack(alignment: .leading, spacing: 2) {
+                if let until = item.heldUntil {
+                    Text(detail?.heldReady == true ? "Time to decide" : "Sleeping until \(Self.longDay(until))")
+                        .font(Typeface.body(15, .semibold))
+                        .foregroundStyle(Palette.seal)
+                    Text(Self.heldLeft(until))
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Palette.ink3)
+                }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.seal.opacity(0.09)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.seal.opacity(0.24)))
-    }
-
-    /// After a denial both sides get a way forward, each with a note for the history.
-    private var denialCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let action = denialAction {
-                let appeal = action == .appeal
-                Overline(text: appeal ? "What has changed" : "Why you are allowing it")
-                TextField(appeal ? "It's on sale now" : "Talked it over", text: $denialNote)
-                    .font(Typeface.body(16))
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
-                Text("This goes in the history, next to the denial.")
-                    .font(Typeface.body(12))
-                    .foregroundStyle(Palette.ink3)
-                HStack(spacing: 8) {
-                    Button(appeal ? "Ask again" : "Allow it") {
-                        Task {
-                            await act(appeal ? "appeal" : "overrideDenial", ["note": denialNote], success: true)
-                            denialAction = nil
-                            denialNote = ""
-                        }
-                    }
-                    .buttonStyle(AccentButtonStyle(compact: true))
-                    .disabled(denialNote.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button("Cancel") { denialAction = nil; denialNote = "" }
-                        .buttonStyle(OutlineButtonStyle(tint: Palette.ink2))
-                }
-                .font(Typeface.body(14, .semibold))
-            } else {
-                Text(can.appeal ? "Something changed since this was denied? You can ask again."
-                                : "You denied this. You can still allow it.")
-                    .font(Typeface.body(14))
-                    .foregroundStyle(Palette.ink3)
-                HStack(spacing: 8) {
-                    if can.appeal {
-                        Button("Ask again") { denialAction = .appeal }
-                            .buttonStyle(OutlineButtonStyle(tint: accent))
-                    }
-                    if can.overrideDenial {
-                        Button("Allow it after all") { denialAction = .override }
-                            .buttonStyle(OutlineButtonStyle(tint: Palette.approve))
-                    }
-                }
-                .font(Typeface.body(14, .semibold))
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface2))
     }
 
     // MARK: photo
@@ -460,7 +434,7 @@ struct PurchaseDetailScreen: View {
         .disabled(busy)
     }
 
-    private func sealedCard(_ d: PurchaseDetail) -> some View {
+    private func sealedNote(_ d: PurchaseDetail) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 14))
@@ -475,15 +449,6 @@ struct PurchaseDetailScreen: View {
                     Text("Until \(Format.day(until)). Invisible everywhere, including totals.")
                         .font(Typeface.body(13))
                         .foregroundStyle(Palette.ink3)
-                }
-                if can.unseal {
-                    Button("Reveal now") { confirming = .unseal }
-                        .font(Typeface.body(13, .semibold))
-                        .foregroundStyle(Palette.seal)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Palette.seal.opacity(0.14)))
-                        .padding(.top, 6)
                 }
             }
         }
@@ -589,91 +554,6 @@ struct PurchaseDetailScreen: View {
             .contentShape(Rectangle())
             Rule()
         }
-    }
-
-    // MARK: confirm, refund
-
-    private var completeCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Mark as bought").font(Typeface.body(16, .semibold)).foregroundStyle(Palette.ink)
-                Text(completeHint)
-                    .font(Typeface.body(13))
-                    .foregroundStyle(Palette.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Overline(text: "Actually spent")
-                    TextField("Final amount", text: $finalAmount)
-                        .keyboardType(.decimalPad)
-                        .font(Typeface.body(17))
-                        .monospacedDigit()
-                        .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.paper))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
-                        .accessibilityLabel("Final amount")
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Overline(text: "On")
-                    DatePicker("Date", selection: $finalDate, in: ...Date.now, displayedComponents: .date)
-                        .labelsHidden()
-                        .frame(height: 46)
-                }
-            }
-            Button { Task { await complete() } } label: { Text("Complete purchase") }
-                .buttonStyle(AccentButtonStyle())
-                .disabled(busy || !MoneyField.isPositive(finalAmount))
-        }
-        .padding(18)
-        .background(cardBackground)
-        .onAppear {
-            if finalAmount.isEmpty, let d = detail {
-                finalAmount = MoneyField.decimal(d.approvedAmountMinor ?? d.requestedAmountMinor, item.currency)
-            }
-        }
-    }
-
-    private var completeHint: String {
-        var s = "Enter what you actually spent. A large overage triggers re-approval."
-        if let b = detail?.bucket {
-            s += " It comes out of \(b.name), which holds \(Format.money(b.balanceMinor, item.currency))."
-        }
-        return s
-    }
-
-    private var refundCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Record a refund").font(Typeface.body(16, .semibold)).foregroundStyle(Palette.ink)
-            HStack(spacing: 10) {
-                TextField("Amount", text: $refundAmount)
-                    .keyboardType(.decimalPad)
-                    .font(Typeface.body(17))
-                    .monospacedDigit()
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.paper))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
-                    .accessibilityLabel("Refund amount")
-                Button("Record") {
-                    Task {
-                        await act("refund", ["refundAmount": refundAmount], success: true)
-                        refundAmount = ""
-                    }
-                }
-                .buttonStyle(OutlineButtonStyle(tint: Palette.ink))
-                .frame(width: 110)
-                .disabled(busy || !MoneyField.isPositive(refundAmount))
-            }
-        }
-        .padding(18)
-        .background(cardBackground)
-    }
-
-    private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(Palette.surface)
-            .shadow(color: Palette.ink.opacity(0.05), radius: 10, y: 4)
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline))
     }
 
     // MARK: history
@@ -802,6 +682,16 @@ struct PurchaseDetailScreen: View {
         }
     }
 
+    /// One of the detail page's actions from a sheet: errors stay in the sheet.
+    private func perform(_ action: String, _ fields: [String: String]) async throws {
+        guard let api = session.api else { return }
+        try await api.act("purchases/\(id)", action, fields)
+        done += 1
+        errorText = nil
+        onDecided()
+        await load()
+    }
+
     /// One of the detail page's own actions, then a fresh read.
     private func act(_ action: String, _ fields: [String: String], success: Bool = false) async {
         guard let api = session.api else { return }
@@ -818,14 +708,6 @@ struct PurchaseDetailScreen: View {
             session.handle(error)
             errorText = error.localizedDescription
         }
-    }
-
-    private func complete() async {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = me.workspace.timeZone
-        f.dateFormat = "yyyy-MM-dd"
-        await act("complete", ["finalAmount": finalAmount, "finalDate": f.string(from: finalDate)], success: true)
     }
 
     private func remove() async {
@@ -912,23 +794,6 @@ struct EditPurchaseSheet: View {
     }
 
     private var canSave: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && MoneyField.isPositive(amount) }
-}
-
-/// The accent-filled pill: the web's `btn-accent`, for a page's main action.
-struct AccentButtonStyle: ButtonStyle {
-    var compact = false
-    @Environment(\.ledgerAccent) private var accent
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typeface.body(compact ? 14 : 17, .semibold))
-            .foregroundStyle(.white)
-            .frame(maxWidth: compact ? nil : .infinity)
-            .padding(.horizontal, compact ? 16 : 20)
-            .padding(.vertical, compact ? 10 : 15)
-            .background(Capsule().fill(accent))
-            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
-    }
 }
 
 /// Where the money was spent, on Apple Maps. Pins are stored to about 100 m,

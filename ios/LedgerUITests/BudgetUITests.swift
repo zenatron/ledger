@@ -24,20 +24,25 @@ final class BudgetUITests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "monthly from \(nextMonthLabel)")).firstMatch
     }
 
+    /// Into the middle of the screen: "hittable" is also true under the translucent bars.
     private func scrollTo(_ el: XCUIElement) {
-        var tries = 0
-        while !el.isHittable && tries < 6 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.75))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)),
+        let height = app.frame.height
+        for _ in 0..<10 {
+            guard el.exists else { return }
+            let y = el.frame.midY
+            if y > height * 0.25 && y < height * 0.75 { return }
+            let up = y >= height * 0.75
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.7 : 0.4))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.45 : 0.65)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
-            tries += 1
         }
     }
 
     private func removeScheduled() {
         let row = scheduledRow()
         scrollTo(row)
-        // The row's own remove button: the first "Remove" after the scheduled list's label.
+        // Hold the row, then Remove from its menu.
+        row.press(forDuration: 1.0)
         let remove = app.buttons["Remove"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
@@ -55,7 +60,7 @@ final class BudgetUITests: XCTestCase {
         // Left by an interrupted run: clear it first.
         if scheduledRow().waitForExistence(timeout: 6) { removeScheduled() }
 
-        let newBudget = app.buttons["+ New budget"]
+        let newBudget = app.buttons["Add Budget"]
         scrollTo(newBudget)
         XCTAssertTrue(newBudget.waitForExistence(timeout: 10))
         newBudget.tap()

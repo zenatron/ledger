@@ -33,11 +33,17 @@ final class PurchaseDetailUITests: XCTestCase {
         q.element(boundBy: q.count - 1).tap()
     }
 
+    private func more(_ item: String) {
+        let menu = app.navigationBars.buttons["More"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), "no More menu")
+        menu.tap()
+        let b = app.buttons[item].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(item) in More")
+        b.tap()
+    }
+
     private func removeOpenPurchase() {
-        let remove = app.buttons["Remove this entry"]
-        scrollTo(remove)
-        XCTAssertTrue(remove.waitForExistence(timeout: 5), "no Remove this entry")
-        remove.tap()
+        more("Delete")
         confirm("Remove")
     }
 
@@ -72,22 +78,25 @@ final class PurchaseDetailUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "new purchase not in the ledger")
         row.tap()
 
-        let final = app.textFields["Final amount"]
-        scrollTo(final)
-        XCTAssertTrue(final.waitForExistence(timeout: 8), "no Mark as bought")
-        final.tap()
-        final.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "38")
-        let completeButton = app.buttons["Complete purchase"]
-        scrollTo(completeButton)
-        completeButton.tap()
+        // Its next step is in the bar at the bottom; the amount opens in a half sheet.
+        let bought = app.buttons["Mark as Bought"]
+        XCTAssertTrue(bought.waitForExistence(timeout: 8), "no Mark as Bought")
+        bought.tap()
+        let amount = app.textFields["Amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        if !amount.hasFocus { amount.tap() }
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "38")
+        app.navigationBars["Mark as Bought"].buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["COMPLETED"].waitForExistence(timeout: 10), "not marked as bought")
         XCTAssertTrue(app.staticTexts["$38.00"].exists)
 
-        let refund = app.textFields["Refund amount"]
-        scrollTo(refund)
-        refund.tap()
+        more("Record a Refund")
+        let refund = app.textFields["Amount"]
+        XCTAssertTrue(refund.waitForExistence(timeout: 5))
+        if !refund.hasFocus { refund.tap() }
         refund.typeText("5")
-        app.buttons["Record"].tap()
+        app.navigationBars["Record a Refund"].buttons["Record"].tap()
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: refund)], timeout: 8)
 
         // A refund is an entry of its own in the ledger, named after the original.
         app.navigationBars.buttons.element(boundBy: 0).tap()

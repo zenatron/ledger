@@ -3,7 +3,15 @@ import SwiftUI
 /// Set a budget, now or from a month (or week) ahead: the web Activity page's
 /// "+ New budget" form, posted as is so its validation and wording apply.
 struct BudgetSheet: View {
+    /// An existing budget being changed: its scope and amount to start from.
+    struct Preset: Identifiable, Hashable {
+        let categoryId: String
+        let amountMinor: Int
+        var id: String { categoryId }
+    }
+
     let activity: Activity
+    var preset: Preset? = nil
     var onSaved: () -> Void = {}
 
     @Environment(Session.self) private var session
@@ -53,7 +61,9 @@ struct BudgetSheet: View {
                     }
                     Rule()
 
-                    SummaryNote(text: "Applies from that \(cadence) onward until you set another.")
+                    SummaryNote(text: preset == nil
+                        ? "Applies from that \(cadence) onward until you set another."
+                        : "The new amount applies from that \(cadence) onward; earlier \(cadence)s keep theirs.")
                         .padding(.top, 16)
 
                     if let errorText {
@@ -71,7 +81,7 @@ struct BudgetSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .paperBackground()
-            .navigationTitle("New budget")
+            .navigationTitle(preset == nil ? "New Budget" : "Change Budget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -86,6 +96,10 @@ struct BudgetSheet: View {
             .onAppear {
                 // The week view probably means a weekly cap, the month view a monthly one.
                 cadence = activity.meta.period == "week" ? "week" : "month"
+                if let preset {
+                    categoryId = preset.categoryId
+                    amount = MoneyField.decimal(preset.amountMinor, activity.currency)
+                }
                 month = activity.budgetMonths.first?.value ?? ""
                 week = activity.budgetWeeks.first?.value ?? ""
             }

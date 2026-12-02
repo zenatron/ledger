@@ -18,6 +18,7 @@ struct ActivityScreen: View {
     @State private var dragX: CGFloat = 0
     @State private var shareBasis = "equal"
     @State private var newBudget = false
+    @State private var changing: BudgetSheet.Preset?
     @State private var removing: Activity.Scheduled?
 
     private static let kinds = [("day", "Day"), ("week", "Week"), ("month", "Month"), ("year", "Year")]
@@ -111,6 +112,11 @@ struct ActivityScreen: View {
             .sheet(isPresented: $newBudget) {
                 if let a = activity {
                     BudgetSheet(activity: a) { Task { await load() } }
+                }
+            }
+            .sheet(item: $changing) { preset in
+                if let a = activity {
+                    BudgetSheet(activity: a, preset: preset) { Task { await load() } }
                 }
             }
             .confirmationDialog("Remove the budget starting \(removing?.label ?? "")?",
@@ -478,16 +484,7 @@ struct ActivityScreen: View {
 
     private func budgets(_ a: Activity) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Overline(text: "Budgets")
-                Spacer()
-                if a.isOwner {
-                    Button { newBudget = true } label: { Text("+ New budget") }
-                        .buttonStyle(TintPillStyle())
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 12)
+            Overline(text: "Budgets").padding(.horizontal, 4).padding(.bottom, 12)
 
             if !a.scheduledBudgets.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -504,16 +501,20 @@ struct ActivityScreen: View {
                                 .font(Typeface.body(14))
                                 .monospacedDigit()
                                 .foregroundStyle(Palette.ink)
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                        // Hold to remove, the way iOS takes things off a list that isn't a List.
+                        .contextMenu {
                             if a.isOwner {
-                                Button { removing = s } label: {
-                                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(Palette.ink3)
-                                        .frame(width: 28, height: 28)
+                                Button(role: .destructive) { removing = s } label: {
+                                    Label("Remove", systemImage: "trash")
                                 }
-                                .accessibilityLabel("Remove")
                             }
                         }
-                        .padding(.vertical, 4)
+                        .accessibilityActions {
+                            if a.isOwner { Button("Remove") { removing = s } }
+                        }
                     }
                 }
                 .padding(12)
@@ -521,45 +522,69 @@ struct ActivityScreen: View {
                 .padding(.bottom, 16)
             }
 
-            VStack(spacing: 18) {
+            VStack(spacing: 0) {
                 if let b = a.budget {
-                    budgetRow("Everything", b.actualMinor, b.budgetMinor, a.currency)
+                    budgetRow(a, title: "Everything", categoryId: nil, b.actualMinor, b.budgetMinor)
                 }
                 ForEach(a.budgets) { b in
-                    budgetRow([b.icon, b.name].compactMap { $0 }.joined(separator: " "), b.actualMinor, b.budgetMinor, a.currency)
+                    budgetRow(a, title: [b.icon, b.name].compactMap { $0 }.joined(separator: " "),
+                              categoryId: b.categoryId, b.actualMinor, b.budgetMinor)
+                }
+                if a.isOwner {
+                    // A list you can add to ends with the way to add to it.
+                    Button { newBudget = true } label: {
+                        Label("Add Budget", systemImage: "plus.circle.fill")
+                            .font(Typeface.body(16, .medium))
+                            .foregroundStyle(accent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
                 }
             }
         }
     }
 
-    private func budgetRow(_ title: String, _ actual: Int, _ budget: Int, _ currency: String) -> some View {
+    /// Tap to change it (the owner) or to see what went against it.
+    private func budgetRow(_ a: Activity, title: String, categoryId: String?, _ actual: Int, _ budget: Int) -> some View {
         let over = actual > budget
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(Typeface.body(16)).foregroundStyle(Palette.ink).lineLimit(1)
-                Spacer()
-                Text("\(Format.money(actual, currency)) / \(Format.money(budget, currency))")
-                    .font(Typeface.body(15))
-                    .monospacedDigit()
-                    .foregroundStyle(over ? Palette.deny : Palette.ink3)
+        let drill = filter(a, title: title, items: categoryId.map { [.init(name: "category", value: $0)] } ?? [])
+        let preset = BudgetSheet.Preset(categoryId: categoryId ?? "", amountMinor: budget)
+        return Button {
+            if a.isOwner { changing = preset } else { path.append(drill) }
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(Typeface.body(16)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Spacer()
+                    Text("\(Format.money(actual, a.currency)) / \(Format.money(budget, a.currency))")
+                        .font(Typeface.body(15))
+                        .monospacedDigit()
+                        .foregroundStyle(over ? Palette.deny : Palette.ink3)
+                }
+                Meter(share: Double(actual) / Double(max(budget, 1)), color: over ? Palette.deny : Palette.approve)
             }
             .padding(.horizontal, 4)
-            Meter(share: Double(actual) / Double(max(budget, 1)), color: over ? Palette.deny : Palette.approve)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(RowPressStyle())
+        .contextMenu {
+            if a.isOwner {
+                Button { changing = preset } label: { Label("Change Budget", systemImage: "slider.horizontal.3") }
+            }
+            Button { path.append(drill) } label: { Label("Show Purchases", systemImage: "list.bullet") }
+        }
+        .accessibilityHint(a.isOwner ? "Change this budget" : "Show these purchases")
     }
 
     // MARK: breakdowns
 
-    private func sectionHead(_ title: String, hint: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Overline(text: title)
-            Spacer()
-            if hint {
-                Text("Tap to see purchases").font(Typeface.body(12)).foregroundStyle(Palette.ink3)
-            }
-        }
-        .padding(.horizontal, 4)
+    /// Rows with chevrons say they go somewhere; the heading needn't.
+    private func sectionHead(_ title: String, hint: Bool = false) -> some View {
+        Overline(text: title).padding(.horizontal, 4)
     }
 
     private func nothingSpent(_ a: Activity) -> some View {
@@ -839,21 +864,6 @@ struct Chevron: View {
         Image(systemName: "chevron.right")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.ink4)
-    }
-}
-
-/// The web's tinted "+ New …" pill that adds to a section's own list.
-struct TintPillStyle: ButtonStyle {
-    @Environment(\.ledgerAccent) private var accent
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typeface.body(14, .medium))
-            .foregroundStyle(accent)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(accent.opacity(0.14)))
-            .overlay(Capsule().strokeBorder(accent.opacity(0.28)))
-            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
