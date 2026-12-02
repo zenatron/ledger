@@ -70,6 +70,24 @@ struct ActivityScreen: View {
             .navigationDestination(for: PurchaseRef.self) { ref in
                 PurchaseDetailScreen(id: ref.id, me: me)
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        path.append(StatementRoute(month: activity?.meta.rangeFrom.prefix(7).description))
+                    } label: { Image(systemName: "doc.text") }
+                    .accessibilityLabel("Monthly statement")
+                }
+            }
+            #if DEBUG
+            .onAppear {
+                if UserDefaults.standard.string(forKey: "LedgerActivity") == "statement", path.isEmpty {
+                    path.append(StatementRoute(month: nil))
+                }
+            }
+            #endif
+            .navigationDestination(for: StatementRoute.self) { route in
+                StatementScreen(me: me, month: route.month, onShow: { path.append($0) }, onOpen: { path.append($0) })
+            }
             .navigationDestination(for: MapRoute.self) { route in
                 SpendingMapScreen(me: me, query: route.query) { path.append($0) }
             }
@@ -443,6 +461,10 @@ struct ActivityScreen: View {
             errorText = error.localizedDescription
         }
     }
+}
+
+struct StatementRoute: Hashable {
+    let month: String?
 }
 
 struct MapRoute: Hashable {

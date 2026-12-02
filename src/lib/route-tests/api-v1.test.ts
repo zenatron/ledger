@@ -34,6 +34,7 @@ const plan = await import('../../routes/api/v1/plan/+server');
 const income = await import('../../routes/api/v1/income/+server');
 const calendar = await import('../../routes/api/v1/calendar/+server');
 const bucketsApi = await import('../../routes/api/v1/buckets/+server');
+const statementApi = await import('../../routes/api/v1/statement/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -385,5 +386,24 @@ describe('Plan writes', () => {
 		const p = await call(plan.GET, s.kidToken, 'GET');
 		const pot = p.json.buckets.buckets.find((b: { isAllowance: boolean }) => b.isAllowance);
 		expect(pot).toMatchObject({ amountMinor: 1500, mine: true, chargeMemberIds: [] });
+	});
+
+	it('reads a month statement with its register in the API purchase shape', async () => {
+		const s = await seed();
+		await call(purchases.POST, s.ownerToken, 'POST', {
+			intent: 'log',
+			itemName: 'Bread',
+			amount: '4.20'
+		});
+		const r = await call(statementApi.GET, s.ownerToken, 'GET');
+		expect(r.status).toBe(200);
+		expect(r.json.figures.spentMinor).toBe(420);
+		expect(r.json.narration.lead).toBeTruthy();
+		expect(r.json.transactions[0]).toMatchObject({
+			kind: 'purchase',
+			itemName: 'Bread',
+			amountMinor: 420
+		});
+		expect(r.json.transactions[0].requester.name).toBeTruthy();
 	});
 });
