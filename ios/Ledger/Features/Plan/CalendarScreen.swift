@@ -41,6 +41,7 @@ struct CalendarScreen: View {
         .navigationTitle("Scheduled")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: month) { await load() }
+        .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
         .refreshable { await load() }
         .sheet(item: $openDay) { day in
             if let d = data { DaySheet(day: day, data: d) }

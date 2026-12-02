@@ -139,4 +139,5 @@ xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 - [x] Plan: recurring by cadence with the category ribbon and filter chips, pause/resume/end your own charges, ended charges with what they cost; buckets and allowances; the month calendar with a coming-up list (swipe to step months)
 - [x] Income: monthly and one-off, by person; add, edit and remove your own entries
 - [x] Create, edit, start again and delete recurring charges (schedule editor with weekdays, day of month, backfill); create, edit, pause, archive buckets and move money in or out; who can charge a bucket; owners set up and change allowances
-- [ ] Offline cache, Safe to Spend widget, Face ID to reveal
+- [x] Offline: every read is kept on the phone (encrypted when locked, wiped on sign-out); without the server the app shows what you last saw, says so, and reloads when the network returns
+- [ ] Safe to Spend widget, Face ID to reveal

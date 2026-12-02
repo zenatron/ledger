@@ -127,6 +127,9 @@ struct LedgerScreen: View {
             .onChange(of: Push.shared.arrivals) {
                 Task { if let api = session.api { await model.load(api, session: session) } }
             }
+            .onChange(of: Connectivity.shared.reconnects) {
+                Task { if let api = session.api { await model.load(api, session: session) } }
+            }
             .task(id: model.search) {
                 // Debounce typing; the first load runs at once.
                 if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }

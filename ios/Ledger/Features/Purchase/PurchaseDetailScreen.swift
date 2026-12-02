@@ -41,6 +41,7 @@ struct PurchaseDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .onChange(of: Push.shared.arrivals) { Task { await load() } }
+        .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
     }
 
     private var content: some View {

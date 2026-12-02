@@ -46,6 +46,7 @@ struct RootView: View {
 
 struct MainTabs: View {
     let me: Me
+    @Environment(Session.self) private var session
     @State private var tab = MainTabs.initialTab
 
     /// Debug builds take `-LedgerTab N` at launch, so a screen can be checked
@@ -73,6 +74,17 @@ struct MainTabs: View {
             Tab("Income", systemImage: "dollarsign.circle", value: 3) {
                 IncomeScreen(me: me)
             }
+        }
+        .overlay(alignment: .bottom) {
+            if let since = Connectivity.shared.offlineSince {
+                OfflinePill(since: since)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: Connectivity.shared.offlineSince)
+        .onChange(of: Connectivity.shared.reconnects) {
+            Task { await session.refreshMe() }
         }
         .sensoryFeedback(.selection, trigger: tab)
         // A tapped notification opens its purchase, which lives on the Ledger tab.
@@ -111,5 +123,26 @@ struct Unreachable: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .paperBackground()
+    }
+}
+
+/// Said above the tab bar while the screens are showing stored answers.
+struct OfflinePill: View {
+    let since: Date
+
+    var body: some View {
+        Button { Connectivity.shared.retry() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "icloud.slash")
+                Text("Offline · as of \(since.formatted(.relative(presentation: .named)))")
+                    .monospacedDigit()
+            }
+            .font(Typeface.body(14, .medium))
+            .foregroundStyle(Palette.ink2)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .buttonStyle(.glass)
+        .accessibilityHint("Tries the server again")
     }
 }

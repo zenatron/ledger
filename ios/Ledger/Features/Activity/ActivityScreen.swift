@@ -55,6 +55,7 @@ struct ActivityScreen: View {
             .navigationSubtitle(me.workspace.name)
             .refreshable { await load() }
             .task(id: query) { await load() }
+            .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
             .onChange(of: kind) { _, k in
                 Haptics.selection()
                 query = .current(k)

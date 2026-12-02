@@ -38,8 +38,24 @@ struct APIClient: Sendable {
         return d
     }()
 
+    /// A read. A good answer is kept in the offline store; when the server
+    /// can't be reached, the last good answer is served instead and the app
+    /// says it's offline.
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        try decode(await raw(path, method: "GET", query: query))
+        let key = OfflineStore.key(base: baseURL, path: path, query: query)
+        do {
+            let data = try await raw(path, method: "GET", query: query)
+            let value: T = try decode(data)
+            OfflineStore.save(data, key: key)
+            Connectivity.shared.servedLive()
+            return value
+        } catch APIError.transport(let underlying) {
+            guard let cached = OfflineStore.load(key: key), let value: T = try? decode(cached.data) else {
+                throw APIError.transport(underlying)
+            }
+            Connectivity.shared.servedFromStore(savedAt: cached.savedAt)
+            return value
+        }
     }
 
     func post<T: Decodable & Sendable>(_ path: String, body: [String: String]? = nil) async throws -> T {
@@ -59,8 +75,17 @@ struct APIClient: Sendable {
         _ = try await raw(path, method: "PUT", body: data, contentType: contentType)
     }
 
+    /// Raw bytes (a photo), kept offline like every read.
     func data(_ path: String) async throws -> Data {
-        try await raw(path, method: "GET")
+        let key = OfflineStore.key(base: baseURL, path: path, query: [])
+        do {
+            let data = try await raw(path, method: "GET")
+            OfflineStore.save(data, key: key)
+            return data
+        } catch APIError.transport(let underlying) {
+            guard let cached = OfflineStore.load(key: key) else { throw APIError.transport(underlying) }
+            return cached.data
+        }
     }
 
     func signOut() async {
@@ -94,6 +119,10 @@ struct APIClient: Sendable {
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
+        #if DEBUG
+        // `-LedgerOffline YES` at launch: every request fails as if the radio were off.
+        if UserDefaults.standard.bool(forKey: "LedgerOffline") { throw APIError.transport(URLError(.notConnectedToInternet)) }
+        #endif
         let data: Data
         let response: URLResponse
         do {

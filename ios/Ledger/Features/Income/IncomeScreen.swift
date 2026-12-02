@@ -46,6 +46,7 @@ struct IncomeScreen: View {
             .refreshable { await load() }
             .task { await load() }
             .onChange(of: Push.shared.arrivals) { Task { await load() } }
+            .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
             .sheet(isPresented: $composing) {
                 IncomeSheet(me: me, editing: nil) { Task { await load() } }
             }

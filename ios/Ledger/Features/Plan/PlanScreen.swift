@@ -129,6 +129,7 @@ struct PlanScreen: View {
             }
             #endif
             .onChange(of: Push.shared.arrivals) { Task { await load() } }
+            .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
             .onChange(of: part) { Haptics.selection() }
             .sensoryFeedback(.success, trigger: changed)
             .navigationDestination(for: CalendarRoute.self) { _ in

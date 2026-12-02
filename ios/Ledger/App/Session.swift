@@ -55,8 +55,8 @@ final class Session {
         } catch APIError.unauthorized {
             forget()
         } catch {
-            // Offline or the server is down: stay signed in and offer a retry.
-            // A cached "me" arrives with the offline store in a later build.
+            // Offline with nothing stored yet: stay signed in and offer a retry.
+            // (With a stored "me", the read above already succeeded offline.)
             phase = .unreachable
         }
     }
@@ -91,6 +91,7 @@ final class Session {
     private func forget() {
         Push.shared.signedOut()
         Keychain.delete(account: Keys.token)
+        OfflineStore.clear()
         api = nil
         withAnimation(.easeOut(duration: 0.24)) { phase = .signedOut }
     }
