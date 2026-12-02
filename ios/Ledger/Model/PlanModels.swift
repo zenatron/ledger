@@ -1,0 +1,169 @@
+import Foundation
+
+// Wire types for /api/v1/plan, /api/v1/calendar and /api/v1/income. Each is the
+// web page's own load, so field names match the Svelte pages one for one.
+
+nonisolated struct PlanPage: Decodable, Sendable {
+    let recurring: RecurringPlan
+    let buckets: BucketsPlan
+}
+
+nonisolated struct RecurringPlan: Decodable, Sendable {
+    struct CategoryCost: Decodable, Sendable, Hashable, Identifiable {
+        let key: String
+        let name: String
+        let icon: String?
+        let color: String?
+        let count: Int
+        let monthlyMinor: Int
+        let yearlyMinor: Int
+        let chargedYearMinor: Int
+        var id: String { key }
+    }
+    struct Category: Decodable, Sendable, Hashable, Identifiable {
+        let id: String
+        let name: String
+        let icon: String?
+        let color: String?
+    }
+
+    let currency: String
+    let monthlyTotalMinor: Int
+    let yearlyTotalMinor: Int
+    let activeCount: Int
+    let categoryCosts: [CategoryCost]
+    let chargedYearMinor: Int
+    let chargedFrom: String
+    let chargedTo: String
+    let needsConfirmingCount: Int
+    let rules: [RecurringRule]
+    let past: [RecurringRule]
+    let categories: [Category]
+}
+
+nonisolated struct RecurringRule: Decodable, Sendable, Hashable, Identifiable {
+    let id: String
+    let itemName: String
+    let amountMinor: Int
+    let monthlyMinor: Int
+    let categoryKey: String
+    let currency: String
+    let cadence: String
+    let nextAt: Date?
+    let status: String
+    let awaitingCount: Int
+    let categoryId: String?
+    let bucketName: String?
+    let mine: Bool
+    let freq: String
+    // Ended rules only.
+    let endedAt: Date?
+    let lifetimeMinor: Int?
+    let chargeCount: Int?
+
+    var paused: Bool { status == "paused" }
+}
+
+nonisolated struct BucketsPlan: Decodable, Sendable {
+    struct Person: Decodable, Sendable, Hashable {
+        let id: String
+        let displayName: String
+    }
+    let currency: String
+    let isOwner: Bool
+    let members: [Person]
+    let onHandMinor: Int
+    let lifetimeSavedMinor: Int
+    let buckets: [Bucket]
+}
+
+nonisolated struct Bucket: Decodable, Sendable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let amountMinor: Int
+    let monthlyMinor: Int
+    let currency: String
+    let goalCapMinor: Int?
+    let color: String?
+    let icon: String?
+    let status: String
+    let chargeMemberIds: [String]?
+    let isAllowance: Bool
+    let memberId: String?
+    let balanceMinor: Int
+    let memberName: String?
+    let mine: Bool
+    let nextAccrualAt: Date?
+    let everAccrued: Bool
+    let cadence: String
+}
+
+nonisolated struct CalendarMonth: Decodable, Sendable {
+    struct Month: Decodable, Sendable, Hashable {
+        let y: Int
+        let m: Int
+        let label: String
+        let leadingBlanks: Int
+        let inMinor: Int
+        let outMinor: Int
+        let prev: String
+        let next: String
+    }
+    struct Entry: Decodable, Sendable, Hashable {
+        let kind: String
+        let sourceId: String
+        let label: String
+        let amountMinor: Int
+        let direction: String
+        let estimate: Bool
+        let mine: Bool
+    }
+    struct Day: Decodable, Sendable, Hashable, Identifiable {
+        let day: Int
+        let weekday: Int
+        let inMinor: Int
+        let outMinor: Int
+        let entries: [Entry]
+        var id: Int { day }
+    }
+
+    let currency: String
+    let month: Month
+    let isThisMonth: Bool
+    let todayDay: Int?
+    let days: [Day]
+}
+
+nonisolated struct IncomePage: Decodable, Sendable {
+    let currency: String
+    let oneOffYearMinor: Int
+    let entries: [IncomeEntry]
+}
+
+nonisolated struct IncomeEntry: Decodable, Sendable, Hashable, Identifiable {
+    let id: String
+    let source: String
+    let amountMinor: Int
+    let currency: String
+    let receivedAt: Date
+    /// "YYYY-MM-DD", the form's own date value.
+    let receivedDate: String
+    let cadence: String?
+    let note: String?
+    let memberId: String
+    let memberName: String
+    let mine: Bool
+    let recurring: Bool
+    let past: Bool
+    let monthDay: Int?
+}
+
+/// A web form action, run through the API: `{ action, fields }`.
+nonisolated struct FormAction: Encodable, Sendable {
+    let action: String
+    let fields: [String: String]
+}
+
+nonisolated struct ActionOK: Decodable, Sendable {
+    let ok: Bool
+}

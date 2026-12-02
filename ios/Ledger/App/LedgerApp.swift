@@ -46,7 +46,17 @@ struct RootView: View {
 
 struct MainTabs: View {
     let me: Me
-    @State private var tab = 0
+    @State private var tab = MainTabs.initialTab
+
+    /// Debug builds take `-LedgerTab N` at launch, so a screen can be checked
+    /// in the simulator without tapping to it.
+    private static var initialTab: Int {
+        #if DEBUG
+        UserDefaults.standard.integer(forKey: "LedgerTab")
+        #else
+        0
+        #endif
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -57,13 +67,11 @@ struct MainTabs: View {
             Tab("Activity", systemImage: "chart.bar", value: 1) {
                 ActivityScreen(me: me)
             }
-            Tab("Plan", systemImage: "arrow.triangle.2.circlepath", value: 2) {
-                ComingSoon(title: "Plan", symbol: "arrow.triangle.2.circlepath",
-                           text: "Buckets, recurring bills and the calendar of what's coming.")
+            Tab("Plan", systemImage: "repeat", value: 2) {
+                PlanScreen(me: me)
             }
             Tab("Income", systemImage: "dollarsign.circle", value: 3) {
-                ComingSoon(title: "Income", symbol: "dollarsign.circle",
-                           text: "One-off and repeating income, and what's already arrived.")
+                IncomeScreen(me: me)
             }
         }
         .sensoryFeedback(.selection, trigger: tab)

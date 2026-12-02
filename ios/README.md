@@ -100,9 +100,18 @@ Ledger/
   Design/       palette, typography, shared components
   Model/        wire types for /api/v1, formatting
   Networking/   API client, Keychain, sign-in flow
-  Features/     Ledger, Purchase, SignIn, Settings, Shared
+  Features/     Ledger, Activity, Plan, Income, Purchase, NewPurchase, SignIn, Settings, Shared
   Resources/    fonts (SIL OFL), asset catalog
 scripts/        icon generator, TestFlight upload
+```
+
+Plan, the calendar and Income are served by the web pages' own loads and form
+actions (`src/lib/server/api/web-handlers.ts`), so their figures can't drift
+from the web. Debug builds accept `-LedgerTab 2` (and `-LedgerPlan buckets` or
+`-LedgerPlan calendar`) at launch to open straight onto a screen:
+
+```bash
+xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 ```
 
 ## Roadmap
@@ -113,5 +122,7 @@ scripts/        icon generator, TestFlight upload
 - [x] Activity: Day/Week/Month/Year, swipe to step, ring and scrubbable bars (Swift Charts), by category/person/place with drill-through, budgets
 - [x] Spending map on MapKit: bubbles sized by spend, re-clustered on zoom, tap for a sheet of purchases
 - [x] Hold menus (preview, approve/deny, copy, share, "more like this"), haptics on every state change, tab and icon badge for requests waiting on you, full-screen photo viewer
-- [ ] Plan (buckets, recurring, calendar); Income
+- [x] Plan: recurring by cadence with the category ribbon and filter chips, pause/resume/end your own charges, ended charges with what they cost; buckets and allowances; the month calendar with a coming-up list (swipe to step months)
+- [x] Income: monthly and one-off, by person; add, edit and remove your own entries
+- [ ] Create and edit recurring rules and buckets in the app (on the web for now)
 - [ ] Offline cache, Safe to Spend widget, Face ID to reveal

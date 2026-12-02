@@ -20,6 +20,19 @@ enum Format {
         return f.string(from: value as NSDecimalNumber) ?? "\(minor)"
     }
 
+    /// "$5000": whole units, no grouping, for a calendar square's tiny figure.
+    static func whole(_ minor: Int, _ currency: String) -> String {
+        let f = formatter(currency)
+        let digits = f.maximumFractionDigits
+        let w = NumberFormatter()
+        w.numberStyle = .currency
+        w.currencyCode = currency
+        w.maximumFractionDigits = 0
+        w.usesGroupingSeparator = false
+        let value = (Decimal(minor) / pow(10, digits)) as NSDecimalNumber
+        return w.string(from: value) ?? "\(minor)"
+    }
+
     /// "Sep 10", with the year only when it isn't this year.
     static func day(_ date: Date) -> String {
         let sameYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)

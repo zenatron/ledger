@@ -14,6 +14,15 @@ import { listApnsDevices } from '$lib/repo/apns-devices';
 let h: TestDb | undefined;
 vi.mock('$lib/server/db', () => ({ getDb: () => h!.db }));
 vi.mock('$lib/server/notify', () => ({ getNotifier: () => ({ notify: async () => {} }) }));
+// The web handlers Plan and Income bind take the full port bag; none of these
+// reach for blobs, images or a model.
+vi.mock('$lib/server/deps', async () => {
+	const { systemClock } = await import('$lib/infra/time/system-clock');
+	const { uuidv7 } = await import('$lib/infra/id/uuidv7');
+	return {
+		serverDeps: () => ({ clock: systemClock, ids: uuidv7, notifier: { notify: async () => {} } })
+	};
+});
 
 const purchases = await import('../../routes/api/v1/purchases/+server');
 const devices = await import('../../routes/api/v1/devices/+server');
@@ -21,6 +30,9 @@ const signOut = await import('../../routes/api/v1/auth/token/+server');
 const activity = await import('../../routes/api/v1/activity/+server');
 const places = await import('../../routes/api/v1/places/+server');
 const ledger = await import('../../routes/api/v1/ledger/+server');
+const plan = await import('../../routes/api/v1/plan/+server');
+const income = await import('../../routes/api/v1/income/+server');
+const calendar = await import('../../routes/api/v1/calendar/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -212,5 +224,51 @@ describe('GET /api/v1/places', () => {
 		const r = await call(places.GET, s.ownerToken, 'GET', undefined, '/api/v1/places?period=month');
 		expect(r.status).toBe(403);
 		expect(r.json.error.code).toBe('places_off');
+	});
+});
+
+describe('Plan, calendar and Income', () => {
+	it('adds income through the web form, reads it back on every screen, and keeps others off it', async () => {
+		const s = await seed();
+		const today = new Date().toISOString().slice(0, 10);
+		const add = await call(income.POST, s.ownerToken, 'POST', {
+			action: 'add',
+			fields: { source: 'Salary', amount: '4200', date: today, repeat: 'monthly' }
+		});
+		expect(add.status).toBe(200);
+
+		const got = await call(income.GET, s.ownerToken, 'GET');
+		expect(got.status).toBe(200);
+		const entry = got.json.entries[0];
+		expect(entry).toMatchObject({
+			source: 'Salary',
+			amountMinor: 420000,
+			recurring: true,
+			mine: true
+		});
+
+		// Someone else's entry is refused with the page's own words.
+		const theirs = await call(income.POST, s.kidToken, 'POST', {
+			action: 'remove',
+			fields: { incomeId: entry.id }
+		});
+		expect(theirs.status).toBe(422);
+		expect(theirs.json.error.message).toMatch(/own entries/);
+
+		const cal = await call(calendar.GET, s.ownerToken, 'GET');
+		expect(cal.status).toBe(200);
+		expect(cal.json.month.inMinor).toBeGreaterThanOrEqual(0);
+		expect(Array.isArray(cal.json.days)).toBe(true);
+
+		const p = await call(plan.GET, s.ownerToken, 'GET');
+		expect(p.status).toBe(200);
+		expect(p.json.recurring.rules).toEqual([]);
+		expect(typeof p.json.buckets.onHandMinor).toBe('number');
+	});
+
+	it('refuses an action that is not on the allow-list', async () => {
+		const s = await seed();
+		const r = await call(plan.POST, s.ownerToken, 'POST', { action: 'create', fields: {} });
+		expect(r.status).toBe(400);
 	});
 });
