@@ -269,7 +269,10 @@ describe('Plan, calendar and Income', () => {
 
 	it('refuses an action that is not on the allow-list', async () => {
 		const s = await seed();
-		const r = await call(plan.POST, s.ownerToken, 'POST', { action: 'delete_everything', fields: {} });
+		const r = await call(plan.POST, s.ownerToken, 'POST', {
+			action: 'delete_everything',
+			fields: {}
+		});
 		expect(r.status).toBe(400);
 	});
 });
