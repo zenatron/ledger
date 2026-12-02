@@ -20,6 +20,23 @@ enum Format {
         return f.string(from: value as NSDecimalNumber) ?? "\(minor)"
     }
 
+    /// "+$12.00", "−$4.50", "$0.00": a figure that is added to or taken from a total.
+    static func signed(_ minor: Int, _ currency: String) -> String {
+        (minor > 0 ? "+" : minor < 0 ? "−" : "") + money(abs(minor), currency)
+    }
+
+    /// The web's formatPct: "12%", "1.5k%".
+    static func pct(_ value: Double) -> String {
+        if value >= 1_000_000 { return trim(value / 1_000_000) + "M%" }
+        if value >= 1000 { return trim(value / 1000) + "k%" }
+        return "\(Int(value.rounded()))%"
+    }
+
+    private static func trim(_ v: Double) -> String {
+        let s = String(format: "%.1f", v)
+        return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
+    }
+
     /// "$5000": whole units, no grouping, for a calendar square's tiny figure.
     static func whole(_ minor: Int, _ currency: String) -> String {
         let f = formatter(currency)

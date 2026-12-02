@@ -31,34 +31,39 @@ struct LedgerScreen: View {
                 }
 
                 if let s = model.sections {
-                    section("Awaiting your decision", s.toDecide, tint: Palette.pending, decidable: true)
+                    section("Needs your decision", s.toDecide, tint: Palette.pending, decidable: true)
                     section("Waiting on someone else", s.yourRequests, tint: Palette.pending)
                     section("Confirm what you paid", s.toConfirm, tint: accent)
                     section("Sleeping on it", s.sleeping, tint: Palette.seal)
                 }
 
-                Section {
-                    ForEach(model.entries) { entry in
-                        row(for: entry)
-                            .onAppear {
-                                if entry.id == model.entries.last?.id {
-                                    Task { if let api = session.api { await model.loadMore(api) } }
+                // Recent, cut into the household's days, as the web reads it: a dated
+                // rule, that day's spending against it, then the day's rows.
+                ForEach(LedgerDay.group(model.entries, timeZone: me.workspace.timeZone)) { day in
+                    Section {
+                        ForEach(day.entries) { entry in
+                            row(for: entry)
+                                .onAppear {
+                                    if entry.id == model.entries.last?.id {
+                                        Task { if let api = session.api { await model.loadMore(api) } }
+                                    }
                                 }
+                        }
+                    } header: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Overline(text: day.label)
+                            Spacer()
+                            if day.spentMinor != 0 {
+                                Text(Format.money(day.spentMinor, me.workspace.currency))
+                                    .font(Typeface.body(14))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Palette.ink3)
                             }
-                    }
-                    if model.loadingMore {
-                        ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
-                    }
-                } header: {
-                    HStack {
-                        Overline(text: model.search.isEmpty ? "Recent" : "Results")
-                        Spacer()
-                        if model.loaded {
-                            Text("\(model.total) \(model.total == 1 ? "item" : "items")")
-                                .font(Typeface.body(14))
-                                .foregroundStyle(Palette.ink3)
                         }
                     }
+                }
+                if model.loadingMore {
+                    ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
 
                 if model.loaded && model.entries.isEmpty && model.errorText == nil {
@@ -77,8 +82,10 @@ struct LedgerScreen: View {
             .environment(\.defaultMinListRowHeight, 0)
             .paperBackground()
             .navigationTitle("Ledger")
-            .navigationSubtitle(me.workspace.name)
-            .searchable(text: $model.search, prompt: "Search the ledger")
+            .navigationSubtitle(model.loaded
+                ? "\(me.workspace.name) · \(model.total) \(model.total == 1 ? "item" : "items")"
+                : me.workspace.name)
+            .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search the ledger…")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceMark(name: me.workspace.name, accent: accent, size: 30)
@@ -192,7 +199,16 @@ struct LedgerScreen: View {
                     }
                 }
             } header: {
-                Overline(text: "\(title) · \(items.count)", color: tint)
+                HStack {
+                    Overline(text: title, color: tint)
+                    Spacer()
+                    Text("\(items.count)")
+                        .font(Typeface.body(13, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
+                        .frame(minWidth: 26, minHeight: 26)
+                        .background(Circle().fill(tint.opacity(0.14)))
+                }
             }
         }
     }
@@ -267,5 +283,55 @@ extension View {
             .listRowSeparatorTint(Palette.hairline)
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             .alignmentGuide(.listRowSeparatorLeading) { _ in 60 }
+    }
+}
+
+/// One of the household's days in the Recent list.
+struct LedgerDay: Identifiable {
+    /// YYYY-MM-DD in the workspace's zone.
+    let id: String
+    let label: String
+    /// Money that settled that day: completed purchases less refunds. Movements
+    /// and requests don't count — the same basis as the web and the analytics.
+    var spentMinor: Int
+    var entries: [LedgerEntry]
+
+    /// Rows arrive newest first, so a day's rows are contiguous.
+    static func group(_ entries: [LedgerEntry], timeZone: TimeZone, now: Date = .now) -> [LedgerDay] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let today = cal.startOfDay(for: now)
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today
+        let thisYear = cal.component(.year, from: now)
+        var days: [LedgerDay] = []
+        for entry in entries {
+            let at: Date
+            var spent = 0
+            switch entry {
+            case .purchase(let p):
+                at = p.at
+                if p.state == .completed || p.state == .refunded { spent = p.isRefund ? -p.amountMinor : p.amountMinor }
+            case .movement(let m):
+                at = m.at
+            }
+            let c = cal.dateComponents([.year, .month, .day], from: at)
+            let key = String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+            if days.last?.id != key {
+                let start = cal.startOfDay(for: at)
+                let label: String
+                if start == today { label = "Today" }
+                else if start == yesterday { label = "Yesterday" }
+                else {
+                    var style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+                    if c.year != thisYear { style = style.year() }
+                    style.timeZone = timeZone
+                    label = at.formatted(style)
+                }
+                days.append(LedgerDay(id: key, label: label, spentMinor: 0, entries: []))
+            }
+            days[days.count - 1].entries.append(entry)
+            days[days.count - 1].spentMinor += spent
+        }
+        return days
     }
 }

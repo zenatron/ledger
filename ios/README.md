@@ -45,6 +45,9 @@ The script enrols Face ID in the simulator and sends a matching face only
 while the test that needs one runs. `--widget` also adds the Safe to Spend
 widget to the simulator's home screen through SpringBoard.
 
+To compare a screen with the web, `scripts/tour.sh <dir> <name> "-LedgerTab 1" 6`
+saves pictures of it top to bottom (`TAP="label prefix"` taps a button first).
+
 ## Managing settings from the phone
 
 Settings that change who's in charge or what reaches the ledger (roles and

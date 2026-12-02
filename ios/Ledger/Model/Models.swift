@@ -14,6 +14,9 @@ nonisolated struct Me: Codable, Sendable, Hashable {
         let staleAfterHours: Int
         /// Whether purchases may carry a pin (Settings → Places on the web).
         let locationEnabled: Bool?
+
+        /// The household's own calendar: days are the workspace's, not the phone's.
+        var timeZone: TimeZone { TimeZone(identifier: timezone) ?? .current }
     }
     struct Member: Codable, Sendable, Hashable {
         let id: String
@@ -186,6 +189,26 @@ nonisolated struct PurchaseDetail: Decodable, Sendable, Hashable {
         let amountMinor: Int?
         let at: Date
     }
+    /// What this member may do with it: the web detail page's own rules.
+    struct Can: Decodable, Sendable, Hashable {
+        var decide = false
+        var complete = false
+        var cancel = false
+        var edit = false
+        var addPhoto = false
+        var unseal = false
+        var annotate = false
+        var refund = false
+        var delete = false
+        var hold = false
+        var manageHold = false
+        var appeal = false
+        var overrideDenial = false
+    }
+    struct Bucket: Decodable, Sendable, Hashable {
+        let name: String
+        let balanceMinor: Int
+    }
     let item: PurchaseItem
     let requestedAmountMinor: Int
     let approvedAmountMinor: Int?
@@ -196,10 +219,15 @@ nonisolated struct PurchaseDetail: Decodable, Sendable, Hashable {
     let place: Place?
     let images: [Image]
     let history: [Event]
+    var can = Can()
+    var heldReady = false
+    var parentId: String?
+    var sealedFromNames: [String] = []
+    var bucket: Bucket?
 
     private enum Keys: String, CodingKey {
         case requestedAmountMinor, approvedAmountMinor, finalAmountMinor, approvers, isMine
-        case clearedAt, place, images, history
+        case clearedAt, place, images, history, can, heldReady, parentId, sealedFromNames, bucket
     }
 
     init(from decoder: Decoder) throws {
@@ -214,6 +242,12 @@ nonisolated struct PurchaseDetail: Decodable, Sendable, Hashable {
         place = try c.decodeIfPresent(Place.self, forKey: .place)
         images = try c.decode([Image].self, forKey: .images)
         history = try c.decode([Event].self, forKey: .history)
+        // Absent from an older server: the app then offers only approve and deny.
+        can = try c.decodeIfPresent(Can.self, forKey: .can) ?? Can()
+        heldReady = try c.decodeIfPresent(Bool.self, forKey: .heldReady) ?? false
+        parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
+        sealedFromNames = try c.decodeIfPresent([String].self, forKey: .sealedFromNames) ?? []
+        bucket = try c.decodeIfPresent(Bucket.self, forKey: .bucket)
     }
 }
 
