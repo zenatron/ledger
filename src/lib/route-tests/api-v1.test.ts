@@ -39,6 +39,10 @@ const notificationsApi = await import('../../routes/api/v1/notifications/+server
 const harmonyApi = await import('../../routes/api/v1/harmony/+server');
 const harmonyExec = await import('../../routes/api/v1/harmony/execute/+server');
 const parseApi = await import('../../routes/api/v1/purchases/parse/+server');
+const categoriesApi = await import('../../routes/api/v1/categories/+server');
+const appearanceApi = await import('../../routes/api/v1/appearance/+server');
+const membersApi = await import('../../routes/api/v1/members/+server');
+const securityApi = await import('../../routes/api/v1/security/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -475,5 +479,78 @@ describe('Plan writes', () => {
 		expect(r.json).toMatchObject({ amount: '23', merchantName: 'Chipotle' });
 		const none = await call(parseApi.POST, s.ownerToken, 'POST', { text: '  ' });
 		expect(none.json.empty).toBe(true);
+	});
+});
+
+describe('Settings', () => {
+	it('lets an owner add, rename and remove a category, and nobody else', async () => {
+		const s = await seed();
+		const add = await call(categoriesApi.POST, s.ownerToken, 'POST', {
+			action: 'create',
+			fields: { name: 'Pets', icon: '🐶' }
+		});
+		expect(add.status).toBe(200);
+		let list = await call(categoriesApi.GET, s.ownerToken, 'GET');
+		const pets = list.json.custom.find((c: { name: string }) => c.name === 'Pets');
+		expect(pets).toMatchObject({ icon: '🐶', purchases: 0 });
+
+		const kid = await call(categoriesApi.POST, s.kidToken, 'POST', {
+			action: 'remove',
+			fields: { id: pets.id }
+		});
+		expect(kid.status).toBe(403);
+
+		await call(categoriesApi.POST, s.ownerToken, 'POST', {
+			action: 'update',
+			fields: { id: pets.id, name: 'Pet care', icon: '🐾' }
+		});
+		await call(categoriesApi.POST, s.ownerToken, 'POST', {
+			action: 'remove',
+			fields: { id: pets.id }
+		});
+		list = await call(categoriesApi.GET, s.ownerToken, 'GET');
+		expect(list.json.custom).toEqual([]);
+	});
+
+	it('changes the accent for owners only', async () => {
+		const s = await seed();
+		const bad = await call(appearanceApi.POST, s.ownerToken, 'POST', {
+			action: 'accent',
+			fields: { accentColor: '#123456' }
+		});
+		expect(bad.status).toBe(422);
+		const kid = await call(appearanceApi.POST, s.kidToken, 'POST', {
+			action: 'accent',
+			fields: { accentColor: '#0A84FF' }
+		});
+		expect(kid.status).toBe(403);
+		const ok = await call(appearanceApi.POST, s.ownerToken, 'POST', {
+			action: 'accent',
+			fields: { accentColor: '#0A84FF' }
+		});
+		expect(ok.status).toBe(200);
+	});
+
+	it('lists members, makes an invite for an owner, and keeps the log owner-only', async () => {
+		const s = await seed();
+		const list = await call(membersApi.GET, s.ownerToken, 'GET');
+		expect(list.json.members.length).toBe(2);
+		expect(list.json.members.find((m: { id: string }) => m.id === s.kid).policyMode).toBe('always');
+
+		expect((await call(membersApi.POST, s.kidToken, 'POST', { action: 'invite' })).status).toBe(
+			403
+		);
+		const inv = await call(membersApi.POST, s.ownerToken, 'POST', { action: 'invite' });
+		expect(inv.status).toBe(200);
+		expect(inv.json.code).toMatch(/^[A-Z0-9]{6,}$/);
+		const again = await call(membersApi.GET, s.ownerToken, 'GET');
+		expect(again.json.invites.map((i: { code: string }) => i.code)).toContain(inv.json.code);
+
+		const log = await call(securityApi.GET, s.ownerToken, 'GET');
+		expect(log.status).toBe(200);
+		expect(log.json.events.some((e: { action: string }) => e.action === 'invite.created')).toBe(
+			true
+		);
+		expect((await call(securityApi.GET, s.kidToken, 'GET')).status).toBe(403);
 	});
 });

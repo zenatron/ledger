@@ -4,6 +4,7 @@ import SwiftUI
 struct LedgerApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session = Session()
+    @AppStorage(AppTheme.key) private var theme = AppTheme.system.rawValue
 
     init() {
         Typeface.configureNavigationBars()
@@ -15,6 +16,7 @@ struct LedgerApp: App {
                 .environment(session)
                 .environment(\.ledgerAccent, session.accent)
                 .tint(session.accent)
+                .preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
                 .task { await session.restore() }
                 .task(id: session.me?.member.id) {
                     // Once signed in: ask about notifications, then register this phone.

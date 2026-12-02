@@ -11,7 +11,7 @@
  * Writes go through the page's form actions in the same way, from a short
  * allow-list per route, so validation and its wording stay in one place.
  */
-import { isActionFailure, isRedirect } from '@sveltejs/kit';
+import { isActionFailure, isHttpError, isRedirect } from '@sveltejs/kit';
 import type { WorkspaceContext } from '$lib/ports/context';
 import type { ActionEvent, LoadEvent } from '$lib/ports/handlers';
 import { serverDeps } from '$lib/server/deps';
@@ -89,6 +89,11 @@ export async function runAction(
 			return apiError(422, 'rejected', message);
 		}
 	} catch (e) {
+		// A page's `error(403, …)` (owner-only, say) is the API's own refusal.
+		if (isHttpError(e)) {
+			const code = e.status === 403 ? 'forbidden' : e.status === 404 ? 'not_found' : 'rejected';
+			return apiError(e.status, code, e.body.message);
+		}
 		if (!isRedirect(e)) throw e;
 	}
 	publishChange(workspaceId);

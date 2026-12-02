@@ -154,4 +154,6 @@ xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 - [x] Create, edit, start again and delete recurring charges (schedule editor with weekdays, day of month, backfill); create, edit, pause, archive buckets and move money in or out; who can charge a bucket; owners set up and change allowances
 - [x] Offline: every read is kept on the phone (encrypted when locked, wiped on sign-out); without the server the app shows what you last saw, says so, and reloads when the network returns
 - [x] Face ID (or Touch ID, or the passcode) before Safe to Spend is shown, switched on in Settings; hidden again on leaving the app
+- [x] Monthly statement from Activity (share as PDF); Harmony on every tab, and "Say it" on the new purchase form
+- [x] Settings like the web's: members and invite codes, categories, notifications, security log, appearance (theme and accent); bank sync, reconcile, API tokens, Harmony and advanced settings open on the web
 - [x] Safe to Spend widget (home screen small and medium, lock screen): fetches the figure itself while the phone is unlocked, otherwise shows the app's last one and how old it is; masked when Face ID guards the figure
