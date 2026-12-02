@@ -22,11 +22,17 @@ vi.mock('$lib/server/deps', async () => {
 	const { systemClock } = await import('$lib/infra/time/system-clock');
 	const { uuidv7 } = await import('$lib/infra/id/uuidv7');
 	return {
-		serverDeps: () => ({ clock: systemClock, ids: uuidv7, notifier: { notify: async () => {} } })
+		serverDeps: () => ({
+			clock: systemClock,
+			ids: uuidv7,
+			notifier: { notify: async () => {} },
+			capabilities: { geocoder: false }
+		})
 	};
 });
 
 const purchases = await import('../../routes/api/v1/purchases/+server');
+const purchaseOne = await import('../../routes/api/v1/purchases/[id=uuid]/+server');
 const devices = await import('../../routes/api/v1/devices/+server');
 const signOut = await import('../../routes/api/v1/auth/token/+server');
 const activity = await import('../../routes/api/v1/activity/+server');
@@ -110,6 +116,67 @@ async function call(
 	} as never);
 	return { status: res.status, json: await res.json() };
 }
+
+describe('/api/v1/purchases/:id', () => {
+	it('says what this member may do, and runs the detail page’s own actions', async () => {
+		const s = await seed();
+		const id = await s.ws.addPurchase({ amountMinor: 4000n, state: 'approved', itemName: 'Lamp' });
+		const path = `/api/v1/purchases/${id}`;
+
+		const got = await call(purchaseOne.GET, s.ownerToken, 'GET', undefined, path, { id });
+		expect(got.status).toBe(200);
+		expect(got.json.can.complete).toBe(true);
+		expect(got.json.can.refund).toBe(false);
+
+		// Someone else's approved purchase isn't theirs to confirm.
+		const theirs = await call(
+			purchaseOne.POST,
+			s.kidToken,
+			'POST',
+			{ action: 'complete', fields: { finalAmount: '38.00' } },
+			path,
+			{ id }
+		);
+		expect(theirs.status).toBe(422);
+
+		const done = await call(
+			purchaseOne.POST,
+			s.ownerToken,
+			'POST',
+			{ action: 'complete', fields: { finalAmount: '38.00' } },
+			path,
+			{ id }
+		);
+		expect(done.status).toBe(200);
+		const [row] = await s.db.select().from(purchase).where(eq(purchase.id, id));
+		expect(row.state).toBe('completed');
+		expect(row.finalAmountMinor).toBe(3800n);
+
+		const after = await call(purchaseOne.GET, s.ownerToken, 'GET', undefined, path, { id });
+		expect(after.json.can.refund).toBe(true);
+		const note = await call(
+			purchaseOne.POST,
+			s.ownerToken,
+			'POST',
+			{ action: 'editNote', fields: { note: 'For the study' } },
+			path,
+			{ id }
+		);
+		expect(note.status).toBe(200);
+		const [noted] = await s.db.select().from(purchase).where(eq(purchase.id, id));
+		expect(noted.note).toBe('For the study');
+
+		const unknown = await call(
+			purchaseOne.POST,
+			s.ownerToken,
+			'POST',
+			{ action: 'approve' },
+			path,
+			{ id }
+		);
+		expect(unknown.status).toBe(400);
+	});
+});
 
 describe('POST /api/v1/purchases', () => {
 	it('logs a purchase straight to completed when no approval is needed', async () => {
@@ -246,6 +313,48 @@ describe('GET /api/v1/activity', () => {
 		expect(l.json.total).toBe(1);
 		expect(l.json.entries[0].amountMinor).toBe(1200);
 		expect(l.json.sections).toBeNull();
+
+		// The web page's other sections: net position, settlement both ways, lifetime.
+		expect(r.json.savingsMinor).toBe(0);
+		expect(r.json.lifetime.approvedMinor).toBeGreaterThanOrEqual(0);
+		expect(r.json.settlement.equal.basis).toBe('equal');
+		// No income recorded: "by income" falls back to even shares, and says so.
+		expect(r.json.settlement.income.basis).toBe('equal');
+		const owner = r.json.settlement.equal.shares.find(
+			(x: { memberId: string }) => x.memberId === s.ws.ownerMemberId
+		);
+		expect(owner.paidMinor).toBe(1200);
+		expect(r.json.isOwner).toBe(true);
+		expect(r.json.showBudgets).toBe(true);
+	});
+
+	it('sets a budget through the web form, for the owner only', async () => {
+		const s = await seed();
+		const refused = await call(
+			activity.POST,
+			s.kidToken,
+			'POST',
+			{ action: 'setBudget', fields: { amount: '500' } },
+			'/api/v1/activity'
+		);
+		expect(refused.status).toBe(403);
+
+		const ok = await call(
+			activity.POST,
+			s.ownerToken,
+			'POST',
+			{ action: 'setBudget', fields: { amount: '500', period: 'month' } },
+			'/api/v1/activity'
+		);
+		expect(ok.status).toBe(200);
+		const r = await call(
+			activity.GET,
+			s.ownerToken,
+			'GET',
+			undefined,
+			'/api/v1/activity?period=month'
+		);
+		expect(r.json.budget.budgetMinor).toBe(50000);
 	});
 });
 

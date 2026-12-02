@@ -60,7 +60,9 @@ export async function runAction(
 	ctx: ApiContext,
 	request: Request,
 	actions: Record<string, Action>,
-	allowed: readonly string[]
+	allowed: readonly string[],
+	/** The route's own params beyond the workspace, e.g. `{ id }` for one purchase. */
+	params: Record<string, string> = {}
 ): Promise<Response | { ok: true }> {
 	const body = (await request.json().catch(() => null)) as {
 		action?: unknown;
@@ -82,7 +84,7 @@ export async function runAction(
 	try {
 		const out = await actions[name](wsContextFor(ctx), {
 			request: formRequest,
-			params: { workspace: ctx.authed.workspace.slug }
+			params: { workspace: ctx.authed.workspace.slug, ...params }
 		});
 		if (isActionFailure(out)) {
 			const message = (out.data as { error?: string } | undefined)?.error ?? "That didn't work.";

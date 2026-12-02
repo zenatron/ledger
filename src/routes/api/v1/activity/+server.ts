@@ -1,128 +1,108 @@
 /**
- * GET — the Activity screen for one window: total against last period and
- * budget, the bar trend (stacked by category), and where it went by category,
- * member and place. Query: the web's own `period`/`month`/`day`/`year`/`wo`.
- * Seal-filtered for the token's member, like every figure on the web page.
+ * GET — the Activity screen for one window: the web Activity page's own load
+ * (see `w/[workspace]/analytics/handlers`), so the figures can't drift. Query:
+ * the web's own `period`/`month`/`day`/`year`/`wo`. Seal-filtered for the
+ * token's member, like every figure on the web page.
+ *
+ * The settlement the web works out in the page (so its basis toggle needs no
+ * round trip) comes worked out both ways here, for the same reason.
+ *
+ * POST — the page's budget actions (`{ action, fields }`): setBudget,
+ * removeScheduledBudget. Owner only, enforced by the actions themselves.
  */
-import {
-	budgetVsActual,
-	bucketCategoryTrend,
-	categoryBreakdown,
-	dailyTrend,
-	memberBreakdown,
-	monthlyTrend,
-	periodTotal,
-	placeBreakdown,
-	hasAnyPlace
-} from '$lib/repo/analytics';
-import { incomeInPeriod } from '$lib/repo/income';
-import { listCategories } from '$lib/repo/workspaces';
-import { calDateInZone } from '$lib/domain/time/zoned';
+import * as analytics from '../../../w/[workspace]/analytics/handlers';
+import { settleUp } from '$lib/domain/household/settlement';
 import { bboxParam } from '$lib/ledger-filters';
-import { api, minor } from '$lib/server/api/v1';
+import { api } from '$lib/server/api/v1';
 import { apiPeriod } from '$lib/server/api/period';
+import { jsonSafe, runAction, wsContextFor } from '$lib/server/api/web-handlers';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = (event) =>
 	api(event, 'read', async (ctx) => {
-		const ws = ctx.authed.workspace;
-		const { period, cfg, meta } = apiPeriod(ctx, event.url);
-		const scope = { workspaceId: ws.id, viewerId: ctx.authed.member.id, timezone: ws.timezone };
-		const today = calDateInZone(ctx.now, ws.timezone);
-		const q = cfg.queryPeriod;
-		const located = ws.locationEnabled;
-
-		const [
-			trend,
-			barCats,
-			total,
-			prevTotal,
-			income,
-			cats,
-			members,
-			budgets,
-			places,
-			hasPlaces,
-			allCats
-		] = await Promise.all([
-			(period === 'year' ? monthlyTrend : dailyTrend)(ctx.db, scope, q, ctx.now),
-			period !== 'day'
-				? bucketCategoryTrend(ctx.db, scope, q, ctx.now, period === 'year' ? 'month' : 'day')
-				: Promise.resolve(new Map<string, bigint>()),
-			periodTotal(ctx.db, scope, q, ctx.now),
-			periodTotal(ctx.db, scope, cfg.prevPeriod, ctx.now),
-			incomeInPeriod(ctx.db, ws.id, q, ws.timezone, today),
-			categoryBreakdown(ctx.db, scope, q, ctx.now),
-			memberBreakdown(ctx.db, scope, q, ctx.now),
-			cfg.showBudgets && cfg.budgetKind
-				? budgetVsActual(ctx.db, scope, q, ctx.now, cfg.budgetKind)
-				: Promise.resolve([]),
-			located ? placeBreakdown(ctx.db, scope, q, ctx.now, 6) : Promise.resolve([]),
-			located ? hasAnyPlace(ctx.db, scope, ctx.now) : Promise.resolve(false),
-			listCategories(ctx.db, ws.id)
-		]);
-
-		const overall = budgets.find((b) => b.categoryId === null) ?? null;
-		return {
+		const { meta } = apiPeriod(ctx, event.url);
+		const d = await analytics.load(wsContextFor(ctx), {
+			params: { workspace: ctx.authed.workspace.slug },
+			url: event.url
+		});
+		const overall = d.budgets.find((b) => b.categoryId === null) ?? null;
+		return jsonSafe({
 			...meta,
-			currency: ws.currency,
-			totalMinor: minor(total),
-			prevTotalMinor: minor(prevTotal),
-			incomeMinor: minor(income),
-			budget: overall && {
-				budgetMinor: minor(overall.budgetMinor),
-				actualMinor: minor(overall.actualMinor)
-			},
-			budgets: budgets
+			currency: ctx.authed.workspace.currency,
+			totalMinor: d.totalMinor,
+			prevTotalMinor: d.prevTotalMinor,
+			incomeMinor: d.incomeMinor,
+			prevIncomeMinor: d.prevIncomeMinor,
+			savingsMinor: d.savingsMinor,
+			releasedMinor: d.releasedMinor,
+			overdraftMinor: d.overdraftMinor,
+			onHandMinor: d.onHandMinor,
+			budget: overall && { budgetMinor: overall.budgetMinor, actualMinor: overall.actualMinor },
+			budgets: d.budgets
 				.filter((b) => b.categoryId !== null)
 				.map((b) => ({
+					budgetId: b.budgetId,
 					categoryId: b.categoryId,
 					name: b.categoryName,
 					icon: b.categoryIcon,
-					budgetMinor: minor(b.budgetMinor),
-					actualMinor: minor(b.actualMinor)
+					budgetMinor: b.budgetMinor,
+					actualMinor: b.actualMinor
 				})),
-			bars: cfg.buckets.map((b) => ({
+			// Whether the page shows a Budgets section at all (month and week).
+			showBudgets: d.budgetMonths.length > 0,
+			budgetMonths: d.budgetMonths,
+			budgetWeeks: d.budgetWeeks,
+			scheduledBudgets: d.scheduledBudgets,
+			allCategories: d.allCategories,
+			isOwner: d.isOwner,
+			bars: d.buckets.map((b) => ({
 				key: b.key,
 				label: b.label,
+				weekLabel: b.weekLabel ?? null,
 				today: b.today,
-				totalMinor: minor(trend.get(b.key) ?? 0n),
-				segments: [
-					...allCats.map((c) => ({
-						categoryId: c.id as string | null,
-						color: c.color,
-						v: barCats.get(`${b.key}:${c.id}`) ?? 0n
-					})),
-					{ categoryId: null, color: null, v: barCats.get(`${b.key}:__none__`) ?? 0n }
-				]
-					.filter((s) => s.v > 0n)
-					.map((s) => ({ categoryId: s.categoryId, color: s.color, totalMinor: minor(s.v) }))
+				totalMinor: b.totalMinor,
+				segments: b.segments.map((s) => ({ categoryId: null, color: s.color, totalMinor: s.value }))
 			})),
-			categories: cats.map((c) => ({
+			categories: d.categories.map((c) => ({
 				categoryId: c.categoryId,
 				name: c.name,
 				icon: c.icon,
 				color: c.color,
-				totalMinor: minor(c.totalMinor)
+				totalMinor: c.totalMinor
 			})),
-			members: members.map((m) => ({
+			members: d.members.map((m) => ({
 				memberId: m.memberId,
 				name: m.name,
-				totalMinor: minor(m.totalMinor)
+				totalMinor: m.totalMinor
 			})),
-			places:
-				places.length >= 2
-					? places.map((p) => ({
-							key: p.key,
-							label: p.label,
-							lat: p.latE3 / 1000,
-							lng: p.lngE3 / 1000,
-							totalMinor: minor(p.totalMinor),
-							count: p.count,
-							// The ledger's own bbox param: tapping the row lists exactly its rows.
-							bbox: bboxParam(p.bboxE3)
-						}))
-					: [],
-			hasPlaces
-		};
+			places: d.places.map((p) => ({
+				key: p.key,
+				label: p.label,
+				lat: p.latE3 / 1000,
+				lng: p.lngE3 / 1000,
+				totalMinor: p.totalMinor,
+				count: p.count,
+				// The ledger's own bbox param: tapping the row lists exactly its rows.
+				bbox: bboxParam(p.bboxE3)
+			})),
+			hasPlaces: d.hasPlaces,
+			// Empty unless settle-up is on and two or more people share the workspace.
+			settlement:
+				d.settlementMembers.length >= 2
+					? {
+							equal: settleUp(d.settlementMembers, 'equal'),
+							income: settleUp(d.settlementMembers, 'income')
+						}
+					: null,
+			lifetime: {
+				earnedMinor: d.earnedMinor,
+				savedMinor: d.savedMinor,
+				...d.verdicts
+			}
+		});
 	});
+
+export const POST: RequestHandler = (event) =>
+	api(event, 'write', (ctx) =>
+		runAction(ctx, event.request, analytics.actions, ['setBudget', 'removeScheduledBudget'])
+	);
