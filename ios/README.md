@@ -42,7 +42,17 @@ scripts/ui-tests.sh            # or: scripts/ui-tests.sh "iPhone 17 Pro"
 ```
 
 The script enrols Face ID in the simulator and sends a matching face only
-while the test that needs one runs.
+while the test that needs one runs. `--widget` also adds the Safe to Spend
+widget to the simulator's home screen through SpringBoard.
+
+## Widget and App Group
+
+The widget and the app share an App Group (`group.<bundle id>`) for the server
+address and the last figure, and a Keychain access group
+(`<team prefix><bundle id>.shared`) for the token. With automatic signing,
+`scripts/testflight.sh` registers both the first time it runs
+(`-allowProvisioningUpdates`). If your bundle ID differs, both follow
+`LEDGER_BUNDLE_ID`.
 
 ## Signing in
 
@@ -144,4 +154,4 @@ xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 - [x] Create, edit, start again and delete recurring charges (schedule editor with weekdays, day of month, backfill); create, edit, pause, archive buckets and move money in or out; who can charge a bucket; owners set up and change allowances
 - [x] Offline: every read is kept on the phone (encrypted when locked, wiped on sign-out); without the server the app shows what you last saw, says so, and reloads when the network returns
 - [x] Face ID (or Touch ID, or the passcode) before Safe to Spend is shown, switched on in Settings; hidden again on leaving the app
-- [ ] Safe to Spend widget
+- [x] Safe to Spend widget (home screen small and medium, lock screen): fetches the figure itself while the phone is unlocked, otherwise shows the app's last one and how old it is; masked when Face ID guards the figure

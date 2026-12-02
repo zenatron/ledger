@@ -1,7 +1,10 @@
 #!/bin/zsh
 # Run the UI tests in a simulator, Face ID included.
 #
-#   scripts/ui-tests.sh [simulator name or id]      (default: iPhone 17)
+#   scripts/ui-tests.sh [--widget] [simulator name or id]   (default: iPhone 17)
+#
+# --widget also puts the Safe to Spend widget on the simulator's home screen
+# (it changes the home screen, so it's opt-in).
 #
 # The simulator must already be signed in to a development server: the tests
 # create (and clean up) "UITest …" entries there. Face ID is enrolled in the
@@ -9,6 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+WIDGET=0
+if [[ "${1:-}" == "--widget" ]]; then WIDGET=1; shift; fi
 SIM=${1:-"iPhone 17"}
 if [[ ! "$SIM" =~ ^[0-9A-F-]{36}$ ]]; then
   SIM=$(xcrun simctl list devices available | grep -m1 "    $SIM (" | grep -oE '[0-9A-F-]{36}')
@@ -27,7 +32,7 @@ match() {
 
 xcodegen -q
 # Everything except the Face ID match test first: nothing must match by accident.
-xcodebuild test -project Ledger.xcodeproj -scheme Ledger -destination "id=$SIM" \
+TEST_RUNNER_LEDGER_WIDGET_TEST=$WIDGET xcodebuild test -project Ledger.xcodeproj -scheme Ledger -destination "id=$SIM" \
   -skip-testing:LedgerUITests/FaceIDUITests/testRevealAsksForFaceID
 
 match &

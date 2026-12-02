@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// Who is signed in, to which server. The token is in the Keychain; the server
 /// address in UserDefaults. Everything else is fetched.
@@ -50,6 +51,11 @@ final class Session {
         }
         let api = APIClient(baseURL: server, token: token)
         self.api = api
+        // Re-save once so a token from before the widget moves into the shared
+        // access group, and tell the widget where the server is.
+        Keychain.save(token, account: Keys.token)
+        WidgetBridge.server = lastServer
+        WidgetBridge.hidden = UserDefaults.standard.bool(forKey: Biometrics.settingKey)
         do {
             phase = .ready(try await api.get("me"))
         } catch APIError.unauthorized {
@@ -67,6 +73,7 @@ final class Session {
         Keychain.save(token, account: Keys.token)
         lastServer = server.absoluteString
         UserDefaults.standard.set(lastServer, forKey: Keys.server)
+        WidgetBridge.server = lastServer
         self.api = api
         withAnimation(.easeOut(duration: 0.24)) { phase = .ready(me) }
         await Push.shared.syncWithServer()
@@ -92,6 +99,8 @@ final class Session {
         Push.shared.signedOut()
         Keychain.delete(account: Keys.token)
         OfflineStore.clear()
+        WidgetBridge.clear()
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetBridge.kind)
         api = nil
         withAnimation(.easeOut(duration: 0.24)) { phase = .signedOut }
     }

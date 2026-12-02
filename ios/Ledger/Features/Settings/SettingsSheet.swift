@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 struct SettingsSheet: View {
     let me: Me
@@ -33,13 +34,13 @@ struct SettingsSheet: View {
                     if Biometrics.available {
                         Toggle(isOn: Binding(get: { requireAuth }, set: { on in
                             // Turning it off is a way to see the figure, so it asks too.
-                            if on { requireAuth = true } else {
-                                Task { if await Biometrics.authenticate(reason: "Stop asking before showing Safe to Spend") { requireAuth = false } }
+                            if on { setRequireAuth(true) } else {
+                                Task { if await Biometrics.authenticate(reason: "Stop asking before showing Safe to Spend") { setRequireAuth(false) } }
                             }
                         })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(Biometrics.name) to show Safe to Spend").foregroundStyle(Palette.ink)
-                                Text("Asks before the figure is revealed, and hides it again when you leave the app.")
+                                Text("Asks before the figure is revealed, hides it again when you leave the app, and masks it on the widget.")
                                     .font(Typeface.body(13))
                                     .foregroundStyle(Palette.ink3)
                             }
@@ -82,6 +83,12 @@ struct SettingsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func setRequireAuth(_ on: Bool) {
+        requireAuth = on
+        WidgetBridge.hidden = on
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetBridge.kind)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

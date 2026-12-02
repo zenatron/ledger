@@ -24,6 +24,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LedgerAppGroup</key>
+	<string>group.$(LEDGER_BUNDLE_ID)</string>
+	<key>LedgerKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

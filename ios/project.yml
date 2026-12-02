@@ -23,6 +23,8 @@ targets:
     platform: iOS
     sources:
       - path: Ledger
+    dependencies:
+      - target: LedgerWidget
     info:
       path: Ledger/Info.plist
       properties:
@@ -48,6 +50,9 @@ targets:
         NSFaceIDUsageDescription: Ledger can ask for Face ID before showing what's safe to spend.
         NSCameraUsageDescription: Take a photo of a receipt or of what you bought.
         NSLocationWhenInUseUsageDescription: Pin where a purchase was made, rounded to about 100 metres, only when you ask.
+        # Shared with the Safe to Spend widget (see Shared/WidgetBridge.swift).
+        LedgerAppGroup: group.$(LEDGER_BUNDLE_ID)
+        LedgerKeychainGroup: $(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: sh.pvi.ledger.new
             UIApplicationShortcutItemTitle: New purchase
@@ -61,6 +66,48 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Ledger/Ledger.entitlements
+  LedgerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LedgerWidget
+      # The palette and type are the app's own, not a copy: one look.
+      - path: Ledger/Design/Palette.swift
+      - path: Ledger/Design/Typography.swift
+      - path: Ledger/Shared/WidgetBridge.swift
+      - path: Ledger/Networking/Keychain.swift
+      - path: Ledger/Resources/Fonts
+        buildPhase: resources
+    info:
+      path: LedgerWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Ledger
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts:
+          - HankenGrotesk-Variable.ttf
+          - AtkinsonHyperlegible-Regular.ttf
+          - AtkinsonHyperlegible-Bold.ttf
+        LedgerAppGroup: group.$(LEDGER_BUNDLE_ID)
+        LedgerKeychainGroup: $(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: LedgerWidget/LedgerWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(LEDGER_BUNDLE_ID)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LEDGER_BUNDLE_ID).widget
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
   LedgerUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// The ledger screen's data: the to-do sections, the Recent feed (paged), and
 /// Safe to Spend. Approve and deny update the list optimistically.
@@ -31,6 +32,7 @@ final class LedgerModel {
             total = p.total
             hasMore = p.hasMore
             safeToSpend = s
+            if let me = session.me { Self.shareWithWidget(s, me: me) }
             errorText = nil
         } catch is CancellationError {
             return
@@ -39,6 +41,28 @@ final class LedgerModel {
             errorText = error.localizedDescription
         }
         loaded = true
+    }
+
+    /// Hand the widget the figure just shown, and ask it to redraw only when
+    /// it changed (WidgetKit rations reloads).
+    private static func shareWithWidget(_ s: SafeToSpend, me: Me) {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let end = cal.date(from: s.horizon.toExclusive.dateComponents).flatMap { cal.date(byAdding: .day, value: -1, to: $0) }
+        let through = end.map { d -> String in
+            let p = cal.dateComponents([.year, .month, .day], from: d)
+            return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
+        } ?? ""
+        let snapshot = WidgetBridge.Snapshot(
+            workspaceName: me.workspace.name, accent: me.workspace.accent, currency: s.currency,
+            freeMinor: s.freeMinor, status: s.status.rawValue, summary: s.summary, through: through, savedAt: .now)
+        let before = WidgetBridge.load()
+        WidgetBridge.save(snapshot)
+        let changed = before.map {
+            $0.freeMinor != snapshot.freeMinor || $0.status != snapshot.status || $0.summary != snapshot.summary
+                || $0.through != snapshot.through || $0.workspaceName != snapshot.workspaceName
+        } ?? true
+        if changed { WidgetCenter.shared.reloadTimelines(ofKind: WidgetBridge.kind) }
     }
 
     func loadMore(_ api: APIClient) async {
