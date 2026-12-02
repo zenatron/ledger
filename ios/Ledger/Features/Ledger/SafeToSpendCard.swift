@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SwiftUI
 
 /// Harmony's number: what is free to spend for the rest of the month.
@@ -8,6 +9,8 @@ struct SafeToSpendCard: View {
     @Environment(\.ledgerAccent) private var accent
     @State private var revealed = false
     @State private var expanded = false
+    @AppStorage(Biometrics.settingKey) private var requireAuth = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -15,10 +18,11 @@ struct SafeToSpendCard: View {
                 Overline(text: overline)
                 Spacer()
                 Button {
-                    withAnimation(.snappy(duration: 0.24)) {
-                        expanded.toggle()
-                        // Opening the arithmetic is asking to see the figures.
-                        if expanded { revealed = true }
+                    // Opening the arithmetic is asking to see the figures.
+                    if expanded {
+                        withAnimation(.snappy(duration: 0.24)) { expanded = false }
+                    } else {
+                        reveal { withAnimation(.snappy(duration: 0.24)) { expanded = true } }
                     }
                 } label: {
                     Image(systemName: "chevron.down")
@@ -33,7 +37,11 @@ struct SafeToSpendCard: View {
 
             Button {
                 Haptics.tap()
-                withAnimation(.easeOut(duration: 0.18)) { revealed.toggle() }
+                if revealed {
+                    withAnimation(.easeOut(duration: 0.18)) { revealed = false }
+                } else {
+                    reveal {}
+                }
             } label: {
                 Group {
                     if let sts {
@@ -85,15 +93,23 @@ struct SafeToSpendCard: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(Palette.hairline, lineWidth: 1)
         )
+        // Behind Face ID, the figure doesn't outlive leaving the app.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && requireAuth { revealed = false; expanded = false }
+        }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contextMenu {
             Button {
-                withAnimation(.easeOut(duration: 0.18)) { revealed.toggle() }
+                if revealed { withAnimation(.easeOut(duration: 0.18)) { revealed = false } } else { reveal {} }
             } label: {
                 Label(revealed ? "Hide the figure" : "Show the figure", systemImage: revealed ? "eye.slash" : "eye")
             }
             Button {
-                withAnimation(.snappy(duration: 0.24)) { expanded.toggle(); if expanded { revealed = true } }
+                if expanded {
+                    withAnimation(.snappy(duration: 0.24)) { expanded = false }
+                } else {
+                    reveal { withAnimation(.snappy(duration: 0.24)) { expanded = true } }
+                }
             } label: {
                 Label(expanded ? "Hide the breakdown" : "Show the breakdown", systemImage: "list.bullet.rectangle")
             }
@@ -103,6 +119,20 @@ struct SafeToSpendCard: View {
                     Haptics.tap()
                 } label: { Label("Copy amount", systemImage: "doc.on.doc") }
             }
+        }
+    }
+
+    /// Show the figure, asking for Face ID first when Settings says to.
+    private func reveal(then: @escaping () -> Void) {
+        guard requireAuth, !revealed else {
+            withAnimation(.easeOut(duration: 0.18)) { revealed = true }
+            then()
+            return
+        }
+        Task {
+            guard await Biometrics.authenticate(reason: "Show what's safe to spend") else { return }
+            withAnimation(.easeOut(duration: 0.18)) { revealed = true }
+            then()
         }
     }
 
@@ -154,5 +184,34 @@ struct SafeToSpendCard: View {
         .font(Typeface.body(15, bold ? .semibold : .regular))
         .foregroundStyle(muted ? Palette.ink3 : Palette.ink2)
         .padding(.vertical, 6)
+    }
+}
+
+/// Face ID (or Touch ID, or the passcode) in front of the Safe to Spend figure.
+enum Biometrics {
+    static let settingKey = "revealWithBiometrics"
+
+    /// "Face ID", "Touch ID", or "Passcode" — what this phone will ask for.
+    static var name: String {
+        let ctx = LAContext()
+        _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch ctx.biometryType {
+        case .faceID: return "Face ID"
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default: return "Passcode"
+        }
+    }
+
+    static var available: Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
+    static func authenticate(reason: String) async -> Bool {
+        do {
+            return try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+        } catch {
+            return false
+        }
     }
 }

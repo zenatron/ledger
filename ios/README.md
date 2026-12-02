@@ -29,17 +29,20 @@ enter `http://localhost:5173` as the server.
 
 ## UI tests
 
-`LedgerUITests` taps through the Plan and Income forms in the simulator:
-income add/edit/remove; a weekly charge created, paused, resumed, ended,
-started again and deleted; a bucket created, topped up and archived. They run
-against the server the simulator is signed in to (use a dev server), name
-everything "UITest …", and clean up after themselves and after any run that
-was interrupted.
+`LedgerUITests` taps through the app in the simulator: income add/edit/remove;
+a weekly charge created, paused, resumed, ended, started again and deleted; a
+bucket created (only-me), topped up and archived; screens served from the
+offline store with the network cut; Safe to Spend behind Face ID, refused
+without a match and revealed with one. They run against the server the
+simulator is signed in to (use a dev server), name everything "UITest …", and
+clean up after themselves and after any run that was interrupted.
 
 ```bash
-xcodebuild test -project Ledger.xcodeproj -scheme Ledger \
-  -destination 'platform=iOS Simulator,name=iPhone 17'
+scripts/ui-tests.sh            # or: scripts/ui-tests.sh "iPhone 17 Pro"
 ```
+
+The script enrols Face ID in the simulator and sends a matching face only
+while the test that needs one runs.
 
 ## Signing in
 
@@ -140,4 +143,5 @@ xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 - [x] Income: monthly and one-off, by person; add, edit and remove your own entries
 - [x] Create, edit, start again and delete recurring charges (schedule editor with weekdays, day of month, backfill); create, edit, pause, archive buckets and move money in or out; who can charge a bucket; owners set up and change allowances
 - [x] Offline: every read is kept on the phone (encrypted when locked, wiped on sign-out); without the server the app shows what you last saw, says so, and reloads when the network returns
-- [ ] Safe to Spend widget, Face ID to reveal
+- [x] Face ID (or Touch ID, or the passcode) before Safe to Spend is shown, switched on in Settings; hidden again on leaving the app
+- [ ] Safe to Spend widget

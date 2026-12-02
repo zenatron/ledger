@@ -1,0 +1,37 @@
+#!/bin/zsh
+# Run the UI tests in a simulator, Face ID included.
+#
+#   scripts/ui-tests.sh [simulator name or id]      (default: iPhone 17)
+#
+# The simulator must already be signed in to a development server: the tests
+# create (and clean up) "UITest …" entries there. Face ID is enrolled in the
+# simulator, and a matching face is sent while the Face ID test runs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SIM=${1:-"iPhone 17"}
+if [[ ! "$SIM" =~ ^[0-9A-F-]{36}$ ]]; then
+  SIM=$(xcrun simctl list devices available | grep -m1 "    $SIM (" | grep -oE '[0-9A-F-]{36}')
+fi
+xcrun simctl boot "$SIM" 2>/dev/null || true
+
+# Enrol Face ID, then keep "matching face" coming until the tests end.
+xcrun simctl spawn "$SIM" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+xcrun simctl spawn "$SIM" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+match() {
+  while true; do
+    sleep 1
+    xcrun simctl spawn "$SIM" notifyutil -p com.apple.BiometricKit_Sim.pearl.match >/dev/null 2>&1 || true
+  done
+}
+
+xcodegen -q
+# Everything except the Face ID match test first: nothing must match by accident.
+xcodebuild test -project Ledger.xcodeproj -scheme Ledger -destination "id=$SIM" \
+  -skip-testing:LedgerUITests/FaceIDUITests/testRevealAsksForFaceID
+
+match &
+MATCHER=$!
+trap 'kill $MATCHER 2>/dev/null || true' EXIT
+TEST_RUNNER_LEDGER_FACEID_MATCH=1 xcodebuild test -project Ledger.xcodeproj -scheme Ledger \
+  -destination "id=$SIM" -only-testing:LedgerUITests/FaceIDUITests/testRevealAsksForFaceID

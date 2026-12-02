@@ -6,6 +6,7 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerAccent) private var accent
     @State private var confirmSignOut = false
+    @AppStorage(Biometrics.settingKey) private var requireAuth = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +30,25 @@ struct SettingsSheet: View {
                     row("Server", session.lastServer.replacingOccurrences(of: "https://", with: ""))
                     row("Currency", me.workspace.currency)
                     row("Version", Bundle.main.versionString)
+                    if Biometrics.available {
+                        Toggle(isOn: Binding(get: { requireAuth }, set: { on in
+                            // Turning it off is a way to see the figure, so it asks too.
+                            if on { requireAuth = true } else {
+                                Task { if await Biometrics.authenticate(reason: "Stop asking before showing Safe to Spend") { requireAuth = false } }
+                            }
+                        })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(Biometrics.name) to show Safe to Spend").foregroundStyle(Palette.ink)
+                                Text("Asks before the figure is revealed, and hides it again when you leave the app.")
+                                    .font(Typeface.body(13))
+                                    .foregroundStyle(Palette.ink3)
+                            }
+                        }
+                        .font(Typeface.body(17))
+                        .tint(accent)
+                        .padding(.vertical, 10)
+                        Rule()
+                    }
 
                     Text("Members, categories, approval rules and bank sync are still managed on the web for now.")
                         .font(Typeface.body(14))

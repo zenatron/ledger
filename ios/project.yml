@@ -45,6 +45,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Ledger connects to your own Ledger server.
+        NSFaceIDUsageDescription: Ledger can ask for Face ID before showing what's safe to spend.
         NSCameraUsageDescription: Take a photo of a receipt or of what you bought.
         NSLocationWhenInUseUsageDescription: Pin where a purchase was made, rounded to about 100 metres, only when you ask.
         UIApplicationShortcutItems:

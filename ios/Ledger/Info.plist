@@ -31,6 +31,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo of a receipt or of what you bought.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Ledger can ask for Face ID before showing what's safe to spend.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Ledger connects to your own Ledger server.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
