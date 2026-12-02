@@ -28,6 +28,18 @@ struct SettingsSheet: View {
 
                     Overline(text: "This device").padding(.top, 32).padding(.bottom, 4)
                     Rule()
+                    NavigationLink { NotificationsScreen() } label: {
+                        HStack {
+                            Text("Notifications").foregroundStyle(Palette.ink)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink4)
+                        }
+                        .font(Typeface.body(17))
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rule()
                     row("Server", session.lastServer.replacingOccurrences(of: "https://", with: ""))
                     row("Currency", me.workspace.currency)
                     row("Version", Bundle.main.versionString)

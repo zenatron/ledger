@@ -35,6 +35,7 @@ const income = await import('../../routes/api/v1/income/+server');
 const calendar = await import('../../routes/api/v1/calendar/+server');
 const bucketsApi = await import('../../routes/api/v1/buckets/+server');
 const statementApi = await import('../../routes/api/v1/statement/+server');
+const notificationsApi = await import('../../routes/api/v1/notifications/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -405,5 +406,37 @@ describe('Plan writes', () => {
 			amountMinor: 420
 		});
 		expect(r.json.transactions[0].requester.name).toBeTruthy();
+	});
+
+	it('turns a push notification off and the weekly summary on, for this member only', async () => {
+		const s = await seed();
+		let r = await call(notificationsApi.GET, s.ownerToken, 'GET');
+		expect(r.json.events.find((e: { id: string }) => e.id === 'stale_nudge').push).toBe(true);
+
+		expect(
+			(
+				await call(notificationsApi.POST, s.ownerToken, 'POST', {
+					eventType: 'stale_nudge',
+					push: false
+				})
+			).status
+		).toBe(200);
+		expect(
+			(await call(notificationsApi.POST, s.ownerToken, 'POST', { summaryCadence: 'weekly' })).status
+		).toBe(200);
+		expect(
+			(
+				await call(notificationsApi.POST, s.ownerToken, 'POST', {
+					eventType: 'nonsense',
+					push: false
+				})
+			).status
+		).toBe(400);
+
+		r = await call(notificationsApi.GET, s.ownerToken, 'GET');
+		expect(r.json.events.find((e: { id: string }) => e.id === 'stale_nudge').push).toBe(false);
+		expect(r.json.summaryCadence).toBe('weekly');
+		const kid = await call(notificationsApi.GET, s.kidToken, 'GET');
+		expect(kid.json.events.find((e: { id: string }) => e.id === 'stale_nudge').push).toBe(true);
 	});
 });
