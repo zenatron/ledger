@@ -2,16 +2,14 @@ import SwiftUI
 import WidgetKit
 
 /// Settings, laid out as the web's: you, what needs you, the workspace, its
-/// tools, and the app. Screens a phone does well are native; the rest
-/// (connecting a bank, API tokens, the model) open the same page on your
-/// server, in Safari, and say so.
+/// tools, and the app. Everything the web's settings do, done here.
 struct SettingsSheet: View {
     let me: Me
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerAccent) private var accent
-    @Environment(\.openURL) private var openURL
     @State private var confirmSignOut = false
+    @State private var deleting = false
     @AppStorage(Biometrics.settingKey) private var requireAuth = false
 
     private var isOwner: Bool { me.member.role == "owner" }
@@ -28,9 +26,9 @@ struct SettingsSheet: View {
                              symbol: "person.2") { MembersScreen() }
                         link("Categories", "Add custom spending categories", symbol: "square.on.circle") { CategoriesScreen() }
                         link("Notifications", "What reaches this phone, and the summary", symbol: "bell") { NotificationsScreen() }
-                        web("Harmony", "Safe to Spend, bill reading, and optional AI assistance",
-                            symbol: "sparkles", path: "settings/intelligence", badge: "Alpha")
-                        web("Advanced", "Timing, thresholds, nudges, and limits", symbol: "gearshape", path: "settings/advanced")
+                        link("Harmony", "Safe to Spend, bill reading, and optional AI assistance",
+                             symbol: "sparkles", badge: "Alpha") { HarmonySettingsScreen() }
+                        link("Advanced", "Timing, thresholds, nudges, and limits", symbol: "gearshape") { AdvancedScreen() }
                         if isOwner {
                             link("Security log", "Sign-ins, role changes, and who did what from where",
                                  symbol: "exclamationmark.shield") { SecurityLogScreen() }
@@ -38,18 +36,18 @@ struct SettingsSheet: View {
                     }
 
                     section("Tools") {
-                        web("Reconcile", "Tick a bank statement against this ledger", symbol: "doc.badge.ellipsis",
-                            path: "reconcile", badge: "Alpha")
-                        web("Bank sync", "Pull card and bank transactions in, read-only", symbol: "building.columns",
-                            path: "settings/bank", badge: "Alpha")
-                        web("API & MCP", "Connect Claude or another assistant", symbol: "point.3.connected.trianglepath.dotted",
-                            path: "settings/api", badge: "Alpha")
+                        link("Reconcile", "Tick a bank statement against this ledger", symbol: "doc.badge.ellipsis",
+                             badge: "Alpha") { ReconcileScreen(me: me) }
+                        link("Bank sync", "Pull card and bank transactions in, read-only", symbol: "building.columns",
+                             badge: "Alpha") { BankSyncScreen() }
+                        link("API & MCP", "Connect Claude or another assistant", symbol: "point.3.connected.trianglepath.dotted",
+                             badge: "Alpha") { TokensScreen(me: me) }
                     }
 
                     section("App") {
                         link("Appearance", "Theme and the workspace accent", symbol: "paintpalette") { AppearanceScreen(me: me) }
                         if Biometrics.available { faceIDRow }
-                        web("Help", "Approvals, gift mode, buckets, budgets", symbol: "questionmark.circle", path: "settings/help")
+                        link("Help", "Approvals, gift mode, buckets, budgets", symbol: "questionmark.circle") { HelpScreen() }
                     }
 
                     section("This device") {
@@ -60,10 +58,10 @@ struct SettingsSheet: View {
                     if isOwner {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Danger zone").font(Typeface.body(16, .semibold)).foregroundStyle(Palette.deny)
-                            Text("Deleting \(me.workspace.name) removes every purchase, bucket, budget and member for good. It's done on the web, where you'll be asked to confirm.")
+                            Text("Permanently removes \(me.workspace.name): every purchase, bucket, budget, and member. This cannot be undone.")
                                 .font(Typeface.body(14))
                                 .foregroundStyle(Palette.ink2)
-                            Button("Delete this workspace on the web…") { open("") }
+                            Button("Delete this workspace…") { deleting = true }
                                 .font(Typeface.body(15, .semibold))
                                 .foregroundStyle(Palette.deny)
                         }
@@ -100,6 +98,7 @@ struct SettingsSheet: View {
                 Text("This device's token is revoked on your server.")
             }
         }
+        .sheet(isPresented: $deleting) { DeleteWorkspaceSheet(me: me) }
         .presentationDetents([.large])
     }
 
@@ -218,19 +217,12 @@ struct SettingsSheet: View {
         .contentShape(Rectangle())
     }
 
-    private func link<D: View>(_ title: String, _ subtitle: String, symbol: String, @ViewBuilder destination: () -> D) -> some View {
+    private func link<D: View>(_ title: String, _ subtitle: String, symbol: String, badge: String? = nil,
+                               @ViewBuilder destination: () -> D) -> some View {
         NavigationLink { destination() } label: {
-            rowLabel(title, subtitle, symbol: symbol, trailing: "chevron.right")
+            rowLabel(title, subtitle, symbol: symbol, badge: badge, trailing: "chevron.right")
         }
         .buttonStyle(RowPressStyle())
-    }
-
-    private func web(_ title: String, _ subtitle: String, symbol: String, path: String, badge: String? = nil) -> some View {
-        Button { open(path) } label: {
-            rowLabel(title, subtitle, symbol: symbol, badge: badge, trailing: "arrow.up.right")
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityHint("Opens on the web")
     }
 
     private func info(_ label: String, _ value: String) -> some View {
@@ -242,12 +234,6 @@ struct SettingsSheet: View {
         .font(Typeface.body(17))
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-    }
-
-    /// The same page on the household's server, in Safari.
-    private func open(_ path: String) {
-        guard let base = URL(string: session.lastServer) else { return }
-        openURL(base.appending(path: "w/\(me.workspace.slug)/\(path)"))
     }
 }
 

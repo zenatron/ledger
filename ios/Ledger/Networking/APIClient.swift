@@ -3,6 +3,9 @@ import Foundation
 enum APIError: LocalizedError {
     case unauthorized
     case rejected(String)
+    /// A form the server turned down, with whatever it sent back (a statement's
+    /// headers for the column mapper, say).
+    case form(String, Data)
     case notFound
     case server(Int)
     case transport(Error)
@@ -12,6 +15,7 @@ enum APIError: LocalizedError {
         switch self {
         case .unauthorized: "You've been signed out. Sign in again to continue."
         case .rejected(let message): message
+        case .form(let message, _): message
         case .notFound: "That's no longer here."
         case .server(let status): "The server had a problem (\(status))."
         case .transport: "Couldn't reach your Ledger server."
@@ -88,6 +92,21 @@ struct APIClient: Sendable {
         }
     }
 
+    /// Files up as multipart/form-data (scanned statement pages), JSON back.
+    func multipart<T: Decodable & Sendable>(_ path: String, files: [(field: String, name: String, type: String, data: Data)],
+                                            query: [URLQueryItem] = []) async throws -> T {
+        let boundary = "ledger-\(UUID().uuidString)"
+        var body = Data()
+        for f in files {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(f.field)\"; filename=\"\(f.name)\"\r\nContent-Type: \(f.type)\r\n\r\n".utf8))
+            body.append(f.data)
+            body.append(Data("\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)--\r\n".utf8))
+        return try decode(await raw(path, method: "POST", query: query, body: body,
+                                    contentType: "multipart/form-data; boundary=\(boundary)"))
+    }
+
     func signOut() async {
         _ = try? await raw("auth/token", method: "DELETE")
     }
@@ -135,6 +154,8 @@ struct APIClient: Sendable {
         case 200..<300: return data
         case 401: throw APIError.unauthorized
         case 404: throw APIError.notFound
+        case 422:
+            throw APIError.form(Self.message(in: data) ?? "That didn't work.", data)
         case 400..<500:
             throw APIError.rejected(Self.message(in: data) ?? "That didn't work.")
         default: throw APIError.server(http.statusCode)

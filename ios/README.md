@@ -45,6 +45,19 @@ The script enrols Face ID in the simulator and sends a matching face only
 while the test that needs one runs. `--widget` also adds the Safe to Spend
 widget to the simulator's home screen through SpringBoard.
 
+## Managing settings from the phone
+
+Settings that change who's in charge or what reaches the ledger (roles and
+approval rules, the AI model, bank connections, API tokens, deleting the
+workspace) need the `admin` scope. Only the app's own sign-in grants it;
+Settings → API on the web never can, so a token given to an assistant can't
+mint a stronger one. A phone signed in before this build is asked to sign in
+again the first time it opens one of those screens.
+
+The PDF statement reader is the web's (`src/lib/domain/reconcile/parse-pdf.ts`),
+bundled into `Ledger/Resources/statement-reader.js`. Rebuild it after changing
+the parser: `scripts/statement-reader/build.sh`.
+
 ## Widget and App Group
 
 The widget and the app share an App Group (`group.<bundle id>`) for the server
@@ -155,5 +168,6 @@ xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
 - [x] Offline: every read is kept on the phone (encrypted when locked, wiped on sign-out); without the server the app shows what you last saw, says so, and reloads when the network returns
 - [x] Face ID (or Touch ID, or the passcode) before Safe to Spend is shown, switched on in Settings; hidden again on leaving the app
 - [x] Monthly statement from Activity (share as PDF); Harmony on every tab, and "Say it" on the new purchase form
-- [x] Settings like the web's: members and invite codes, categories, notifications, security log, appearance (theme and accent); bank sync, reconcile, API tokens, Harmony and advanced settings open on the web
+- [x] Every setting the web has: members (roles, access, approval rules, invites), categories, notifications, Harmony (Safe to Spend display, features, the AI model), advanced, security log, API tokens, bank sync (connect, accounts, rules), appearance, help, deleting the workspace
+- [x] Reconcile: import a CSV or PDF statement (a PDF is read on the phone by the web's own parser in JavaScriptCore; a scanned one can be read by the model with your say-so), match, check off, find, add or set aside lines, close a statement
 - [x] Safe to Spend widget (home screen small and medium, lock screen): fetches the figure itself while the phone is unlocked, otherwise shows the app's last one and how old it is; masked when Face ID guards the figure

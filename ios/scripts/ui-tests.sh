@@ -31,8 +31,14 @@ match() {
 }
 
 xcodegen -q
-# Everything except the Face ID match test first: nothing must match by accident.
+# Sign in afresh first: the settings tests need the admin scope only the
+# app's own sign-in grants.
+xcodebuild test -project Ledger.xcodeproj -scheme Ledger -destination "id=$SIM" \
+  -only-testing:LedgerUITests/SignInUITests
+
+# Everything except the Face ID match test: nothing must match by accident.
 TEST_RUNNER_LEDGER_WIDGET_TEST=$WIDGET xcodebuild test -project Ledger.xcodeproj -scheme Ledger -destination "id=$SIM" \
+  -skip-testing:LedgerUITests/SignInUITests \
   -skip-testing:LedgerUITests/FaceIDUITests/testRevealAsksForFaceID
 
 match &

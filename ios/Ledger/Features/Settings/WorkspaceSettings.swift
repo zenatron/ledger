@@ -12,6 +12,7 @@ struct MembersScreen: View {
     @State private var errorText: String?
     @State private var inviting = false
     @State private var newCode: String?
+    @State private var editing: String?
 
     var body: some View {
         ScrollView {
@@ -20,12 +21,18 @@ struct MembersScreen: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "People", count: p.members.count)
                         CardStack {
-                            ForEach(p.members) { m in memberRow(m, p) }
+                            ForEach(p.members) { m in
+                                Button { if p.isOwner { editing = m.id } } label: { memberRow(m, p) }
+                                    .buttonStyle(RowPressStyle())
+                                    .disabled(!p.isOwner)
+                            }
                         }
-                        Text("Roles and approval rules are changed on the web.")
-                            .font(Typeface.body(13))
-                            .foregroundStyle(Palette.ink3)
-                            .padding(.horizontal, 4)
+                        if p.isOwner {
+                            Text("Tap someone to change their role, their access, or what needs approval.")
+                                .font(Typeface.body(13))
+                                .foregroundStyle(Palette.ink3)
+                                .padding(.horizontal, 4)
+                        }
                     }
                     if p.isOwner { invites(p) }
                 } else if let errorText {
@@ -39,6 +46,9 @@ struct MembersScreen: View {
         .paperBackground()
         .navigationTitle("Members")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: Binding(get: { editing.map { IdBox(id: $0) } }, set: { editing = $0?.id })) { box in
+            MemberEditSheet(memberId: box.id, currency: page?.currency ?? "USD") { Task { await load() } }
+        }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -65,9 +75,11 @@ struct MembersScreen: View {
                 }
             }
             Spacer()
+            if p.isOwner { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink4) }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
     private func policy(_ m: MembersPage.Member, _ currency: String) -> String {
@@ -560,4 +572,9 @@ enum AppTheme: String, CaseIterable {
         case .dark: .dark
         }
     }
+}
+
+/// A string id as a sheet item.
+struct IdBox: Identifiable, Hashable {
+    let id: String
 }
