@@ -94,7 +94,7 @@ final class PlanAndIncomeUITests: XCTestCase {
 
     private func scrollTo(_ el: XCUIElement) {
         var tries = 0
-        while !el.isHittable && tries < 8 { app.swipeUp(velocity: .slow); tries += 1 }
+        while (!el.isHittable || app.keyboards.count > 0) && tries < 8 { app.swipeUp(velocity: .slow); tries += 1 }
     }
 
     // MARK: income
@@ -185,12 +185,16 @@ final class PlanAndIncomeUITests: XCTestCase {
         add.tap()
 
         type(app.textFields["Amount"], "50")
-        type(app.textFields["What's it for? A trip, a rainy day…"], name)
+        type(app.textFields["What's it for? A trip, a rainy day…"], name + "\n")
+        let onlyMe = app.buttons["Only me"]
+        scrollTo(onlyMe)
+        onlyMe.tap()
         shot("bucket-new")
         tapNavButton("Create")
 
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
         shot("bucket-added")
+        XCTAssertTrue(app.staticTexts["Only me"].exists, "the charge scope shows on the row")
 
         hold(name, then: "Move money…")
         app.buttons["Add money"].tap()

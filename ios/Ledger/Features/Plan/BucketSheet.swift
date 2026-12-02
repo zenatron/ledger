@@ -3,7 +3,10 @@ import SwiftUI
 /// Start a bucket or change one of yours. An allowance's amount and schedule
 /// are its owner's to set, so editing one leaves those alone, as the web does.
 struct BucketSheet: View {
+    enum Scope: Hashable { case anyone, onlyMe, choose }
+
     let me: Me
+    let plan: BucketsPlan
     let editing: Bucket?
     var onSaved: () -> Void = {}
 
@@ -16,6 +19,8 @@ struct BucketSheet: View {
     @State private var goal = ""
     @State private var color: String?
     @State private var backfill = false
+    @State private var scope = Scope.anyone
+    @State private var chosen: Set<String> = []
     @State private var busy = false
     @State private var errorText: String?
     @State private var confirmArchive = false
@@ -65,6 +70,36 @@ struct BucketSheet: View {
                             isOn: $backfill)
                             .disabled(!startsInPast)
                             .opacity(startsInPast ? 1 : 0.55)
+                    }
+
+                    if !isAllowance && others.count > 0 {
+                        Overline(text: "Who can charge it").padding(.top, 24).padding(.bottom, 10)
+                        Picker("Who can charge it", selection: $scope) {
+                            Text("Anyone").tag(Scope.anyone)
+                            Text("Only me").tag(Scope.onlyMe)
+                            Text("Choose").tag(Scope.choose)
+                        }
+                        .pickerStyle(.segmented)
+                        if scope == .choose {
+                            VStack(spacing: 0) {
+                                ForEach(others, id: \.id) { m in
+                                    Toggle(m.displayName, isOn: Binding(
+                                        get: { chosen.contains(m.id) },
+                                        set: { if $0 { chosen.insert(m.id) } else { chosen.remove(m.id) } }))
+                                        .font(Typeface.body(17))
+                                        .foregroundStyle(Palette.ink)
+                                        .tint(Palette.accent(hex: me.workspace.accent))
+                                        .padding(.vertical, 10)
+                                    Rule()
+                                }
+                            }
+                            .padding(.top, 8)
+                        }
+                        Text(scopeHint)
+                            .font(Typeface.body(13))
+                            .foregroundStyle(Palette.ink3)
+                            .padding(.top, 8)
+                            .sensoryFeedback(.selection, trigger: scope)
                     }
 
                     Overline(text: "Color").padding(.top, 24).padding(.bottom, 12)
@@ -133,6 +168,19 @@ struct BucketSheet: View {
 
     private var startsInPast: Bool { me.ymd(schedule.start) < me.ymd(.now) }
 
+    /// Everyone but the bucket's holder, who can always charge it.
+    private var others: [BucketsPlan.Person] {
+        plan.members.filter { $0.id != (editing?.memberId ?? me.member.id) }
+    }
+
+    private var scopeHint: String {
+        switch scope {
+        case .anyone: "Anyone in the workspace can charge a purchase to this bucket."
+        case .onlyMe: "No one except you will be able to charge a purchase to this bucket."
+        case .choose: "Only you and the people you pick can charge a purchase to this bucket."
+        }
+    }
+
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty && (isAllowance || MoneyField.isPositive(amount))
     }
@@ -145,6 +193,11 @@ struct BucketSheet: View {
                             start: me.date(ymd: b.startDate))
         goal = b.goalCapMinor.map { MoneyField.decimal($0, b.currency) } ?? ""
         color = b.color
+        switch b.chargeMemberIds {
+        case nil: scope = .anyone
+        case let ids? where ids.isEmpty: scope = .onlyMe
+        case let ids?: scope = .choose; chosen = Set(ids)
+        }
     }
 
     private func save() async {
@@ -156,6 +209,10 @@ struct BucketSheet: View {
         fields["color"] = .one(color ?? "")
         if editing == nil && backfill { fields["backfill"] = "on" }
         if let b = editing { fields["bucketId"] = .one(b.id) }
+        if !isAllowance && !others.isEmpty {
+            fields["chargeScope"] = .one(scope == .anyone ? "anyone" : scope == .onlyMe ? "only-me" : "choose")
+            if scope == .choose { fields["chargeMemberId"] = .many(chosen.sorted()) }
+        }
         busy = true
         defer { busy = false }
         do {
@@ -274,6 +331,130 @@ struct MoveMoneySheet: View {
         if !note.trimmingCharacters(in: .whitespaces).isEmpty { fields["note"] = note }
         do {
             try await api.act("buckets", "adjust", fields)
+            Haptics.success()
+            onSaved()
+            dismiss()
+        } catch {
+            session.handle(error)
+            errorText = error.localizedDescription
+        }
+    }
+}
+
+/// An owner sets up someone's allowance, or changes the one they have: a pot
+/// only they can spend from, topped up on a schedule. Overages come to an
+/// owner to approve. The server rewrites their approval policy to match.
+struct AllowanceSheet: View {
+    let me: Me
+    let plan: BucketsPlan
+    /// The allowance being changed; nil to set up a new one.
+    let existing: Bucket?
+    var onSaved: () -> Void = {}
+
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var memberId: String?
+    @State private var amount = ""
+    @State private var schedule = Schedule()
+    @State private var busy = false
+    @State private var errorText: String?
+    @FocusState private var amountFocused: Bool
+
+    private var who: String {
+        existing?.memberName ?? memberId.map { plan.name(of: $0) } ?? "They"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(who) get\(existing == nil && memberId == nil ? "" : "s") a bucket only they can spend from, topped up on this schedule. Overages must be approved by an owner.")
+                        .font(Typeface.body(14))
+                        .foregroundStyle(Palette.ink2)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
+                        .padding(.top, 8)
+
+                    if existing == nil {
+                        Rule().padding(.top, 20)
+                        HStack {
+                            Text("For").foregroundStyle(Palette.ink3)
+                            Spacer()
+                            Picker("For", selection: $memberId) {
+                                Text("Choose someone").tag(String?.none)
+                                ForEach(plan.withoutAllowance, id: \.id) { Text($0.displayName).tag(Optional($0.id)) }
+                            }
+                            .tint(Palette.ink)
+                        }
+                        .font(Typeface.body(17))
+                        .padding(.vertical, 6)
+                        Rule()
+                    }
+
+                    Overline(text: "Amount each time").padding(.top, 24)
+                    MoneyField(amount: $amount, currency: me.workspace.currency, prefix: "+", focus: $amountFocused)
+
+                    ScheduleEditor(schedule: $schedule, me: me).padding(.top, 16)
+
+                    if let errorText {
+                        Text(errorText)
+                            .font(Typeface.body(15))
+                            .foregroundStyle(Palette.deny)
+                            .padding(.top, 16)
+                    }
+
+                    SubmitButton(title: existing == nil ? "Set up allowance" : "Change allowance", busy: busy, enabled: canSave) {
+                        Task { await save() }
+                    }
+                    .padding(.top, 24)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .paperBackground()
+            .navigationTitle(existing == nil ? "New allowance" : "Change allowance")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(existing == nil ? "Set up" : "Save") { Task { await save() } }
+                        .buttonStyle(.glassProminent)
+                        .disabled(busy || !canSave)
+                }
+            }
+            .onAppear(perform: prefill)
+            .sensoryFeedback(.error, trigger: errorText) { _, new in new != nil }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    private var canSave: Bool { (existing != nil || memberId != nil) && MoneyField.isPositive(amount) }
+
+    private func prefill() {
+        guard amount.isEmpty else { return }
+        if let b = existing {
+            amount = MoneyField.decimal(b.amountMinor, b.currency)
+            schedule = Schedule(freq: b.freq, interval: b.interval, byDay: b.byDay, monthDay: b.monthDay,
+                                start: me.date(ymd: b.startDate))
+        } else if plan.withoutAllowance.count == 1 {
+            memberId = plan.withoutAllowance[0].id
+        }
+    }
+
+    private func save() async {
+        guard canSave, let api = session.api, let target = existing?.memberId ?? memberId else { return }
+        var fields = schedule.fields(me)
+        fields["memberId"] = .one(target)
+        fields["amount"] = .one(amount)
+        busy = true
+        defer { busy = false }
+        do {
+            try await api.act("buckets", "allowance", fields: fields)
             Haptics.success()
             onSaved()
             dismiss()

@@ -1,6 +1,7 @@
 /**
  * POST — the Buckets form's actions (`{ action, fields }`): create, edit,
- * pause, resume, archive, adjust. Each acts only on the token member's own
+ * pause, resume, archive, adjust, and allowance (owners only: set up or
+ * change someone's allowance). Each acts only on the token member's own
  * bucket, and an allowance refuses what its owner alone may change, exactly
  * as on the web. (Reading is part of GET /api/v1/plan.)
  */
@@ -17,6 +18,7 @@ export const POST: RequestHandler = (event) =>
 			'pause',
 			'resume',
 			'archive',
-			'adjust'
+			'adjust',
+			'allowance'
 		])
 	);

@@ -24,6 +24,7 @@ struct PlanScreen: View {
     private enum PlanSheet: Identifiable {
         case newRule, editRule(RecurringRule), restartRule(RecurringRule)
         case newBucket, editBucket(Bucket), moveMoney(Bucket)
+        case newAllowance, changeAllowance(Bucket)
         var id: String {
             switch self {
             case .newRule: "newRule"
@@ -32,6 +33,8 @@ struct PlanScreen: View {
             case .newBucket: "newBucket"
             case .editBucket(let b): "editBucket\(b.id)"
             case .moveMoney(let b): "move\(b.id)"
+            case .newAllowance: "newAllowance"
+            case .changeAllowance(let b): "allowance\(b.id)"
             }
         }
     }
@@ -99,8 +102,10 @@ struct PlanScreen: View {
                     case .newRule: RecurringSheet(me: me, plan: page.recurring, mode: .create, onSaved: saved)
                     case .editRule(let r): RecurringSheet(me: me, plan: page.recurring, mode: .edit(r), onSaved: saved)
                     case .restartRule(let r): RecurringSheet(me: me, plan: page.recurring, mode: .restart(r), onSaved: saved)
-                    case .newBucket: BucketSheet(me: me, editing: nil, onSaved: saved)
-                    case .editBucket(let b): BucketSheet(me: me, editing: b, onSaved: saved)
+                    case .newBucket: BucketSheet(me: me, plan: page.buckets, editing: nil, onSaved: saved)
+                    case .editBucket(let b): BucketSheet(me: me, plan: page.buckets, editing: b, onSaved: saved)
+                    case .newAllowance: AllowanceSheet(me: me, plan: page.buckets, existing: nil, onSaved: saved)
+                    case .changeAllowance(let b): AllowanceSheet(me: me, plan: page.buckets, existing: b, onSaved: saved)
                     case .moveMoney(let b): MoveMoneySheet(me: me, bucket: b, onSaved: saved)
                     }
                 }
@@ -118,6 +123,7 @@ struct PlanScreen: View {
                 case "newRule": sheet = .newRule
                 case "newBucket": sheet = .newBucket
                 case "editRule": if let r = page.recurring.rules.first(where: \.mine) { sheet = .editRule(r) }
+                case "newAllowance": sheet = .newAllowance
                 default: break
                 }
             }
@@ -438,18 +444,30 @@ struct PlanScreen: View {
             if !regular.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Buckets", count: regular.count)
-                    CardStack { ForEach(regular) { bucketRow($0) } }
+                    CardStack { ForEach(regular) { bucketRow($0, b) } }
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Allowances", count: allowances.isEmpty ? nil : allowances.count)
-                if allowances.isEmpty {
-                    Text("Give someone a set amount to spend on their own, topped up on a schedule. Overages must be approved by an owner.")
-                        .font(Typeface.body(14))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.horizontal, 4)
-                } else {
-                    CardStack { ForEach(allowances) { bucketRow($0) } }
+            if !allowances.isEmpty || b.isOwner {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Allowances", count: allowances.isEmpty ? nil : allowances.count) {
+                        if b.isOwner && !b.withoutAllowance.isEmpty {
+                            Button { sheet = .newAllowance } label: {
+                                Label("Allowance", systemImage: "plus")
+                                    .font(Typeface.body(15, .medium))
+                                    .foregroundStyle(accent)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, allowances.isEmpty ? 0 : 8)
+                        }
+                    }
+                    if allowances.isEmpty {
+                        Text("Give someone a set amount to spend on their own, topped up on a schedule. Overages must be approved by an owner.")
+                            .font(Typeface.body(14))
+                            .foregroundStyle(Palette.ink3)
+                            .padding(.horizontal, 4)
+                    } else {
+                        CardStack { ForEach(allowances) { bucketRow($0, b) } }
+                    }
                 }
             }
         }
@@ -494,10 +512,10 @@ struct PlanScreen: View {
         b.color.flatMap { UIColor(hexString: $0) }.map { Color($0) } ?? accent
     }
 
-    private func bucketRow(_ b: Bucket) -> some View {
+    private func bucketRow(_ b: Bucket, _ plan: BucketsPlan) -> some View {
         let c = color(of: b)
         return Button {
-            if b.mine { sheet = .editBucket(b) }
+            if b.mine { sheet = .editBucket(b) } else if b.isAllowance && plan.isOwner { sheet = .changeAllowance(b) }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 14) {
@@ -510,6 +528,7 @@ struct PlanScreen: View {
                         HStack(spacing: 6) {
                             Text(b.name).font(Typeface.body(16)).foregroundStyle(Palette.ink).lineLimit(1)
                             if b.status == "paused" { StateChip(text: "Paused") }
+                            if let scope = plan.scopeLabel(b), !b.isAllowance { StateChip(text: scope) }
                             if b.balanceMinor < 0 { StateChip(text: "Overdrawn", color: Palette.pending, filled: true) }
                         }
                         Text(cadenceLine(b))
@@ -552,6 +571,10 @@ struct PlanScreen: View {
         }
         .buttonStyle(RowPressStyle())
         .contextMenu {
+            if b.isAllowance && plan.isOwner && !b.mine {
+                Button { sheet = .changeAllowance(b) } label: { Label("Change allowance…", systemImage: "slider.horizontal.3") }
+                Divider()
+            }
             if b.mine {
                 Button { sheet = .moveMoney(b) } label: { Label("Move money…", systemImage: "arrow.left.arrow.right") }
                 Button { sheet = .editBucket(b) } label: { Label("Edit", systemImage: "pencil") }

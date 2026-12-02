@@ -334,13 +334,19 @@ describe('Plan writes', () => {
 				monthDay: '1',
 				startDate: today,
 				goalCap: '1200',
-				color: '#0A84FF'
+				color: '#0A84FF',
+				chargeScope: 'only-me'
 			}
 		});
 		expect(made.status).toBe(200);
 		let p = await call(plan.GET, s.ownerToken, 'GET');
 		const bucket = p.json.buckets.buckets[0];
-		expect(bucket).toMatchObject({ name: 'Holiday', goalCapMinor: 120000, color: '#0A84FF' });
+		expect(bucket).toMatchObject({
+			name: 'Holiday',
+			goalCapMinor: 120000,
+			color: '#0A84FF',
+			chargeMemberIds: []
+		});
 
 		const added = await call(bucketsApi.POST, s.ownerToken, 'POST', {
 			action: 'adjust',
@@ -355,5 +361,29 @@ describe('Plan writes', () => {
 			fields: { bucketId: bucket.id }
 		});
 		expect(theirs.status).toBe(422);
+	});
+
+	it('lets an owner set up an allowance, and nobody else', async () => {
+		const s = await seed();
+		const today = new Date().toISOString().slice(0, 10);
+		const fields = {
+			memberId: s.kid,
+			amount: '15',
+			freq: 'weekly',
+			interval: '1',
+			startDate: today
+		};
+		const refused = await call(bucketsApi.POST, s.kidToken, 'POST', {
+			action: 'allowance',
+			fields
+		});
+		expect(refused.status).toBe(422);
+		expect(refused.json.error.message).toMatch(/owner/);
+
+		const made = await call(bucketsApi.POST, s.ownerToken, 'POST', { action: 'allowance', fields });
+		expect(made.status).toBe(200);
+		const p = await call(plan.GET, s.kidToken, 'GET');
+		const pot = p.json.buckets.buckets.find((b: { isAllowance: boolean }) => b.isAllowance);
+		expect(pot).toMatchObject({ amountMinor: 1500, mine: true, chargeMemberIds: [] });
 	});
 });

@@ -83,11 +83,34 @@ nonisolated struct BucketsPlan: Decodable, Sendable {
         let displayName: String
     }
     let currency: String
+    let viewerMemberId: String
     let isOwner: Bool
     let members: [Person]
     let onHandMinor: Int
     let lifetimeSavedMinor: Int
     let buckets: [Bucket]
+
+    func name(of memberId: String) -> String {
+        members.first { $0.id == memberId }?.displayName ?? "Someone"
+    }
+
+    /// The server's `describeChargeScope`: nil when anyone may charge it.
+    func scopeLabel(_ b: Bucket) -> String? {
+        guard let ids = b.chargeMemberIds, let owner = b.memberId else { return nil }
+        let mine = owner == viewerMemberId
+        if ids.isEmpty { return mine ? "Only me" : "\(name(of: owner)) only" }
+        if mine {
+            let others = ids.filter { $0 != viewerMemberId }
+            return others.count == 1 ? "Me and \(name(of: others[0]))" : "Me and \(others.count) others"
+        }
+        let all = [owner] + ids
+        return all.count == 2 ? "\(name(of: all[0])) and \(name(of: all[1]))" : "\(all.count) people can charge this"
+    }
+
+    /// Active members without an allowance yet: who an owner can set one up for.
+    var withoutAllowance: [Person] {
+        members.filter { m in !buckets.contains { $0.isAllowance && $0.memberId == m.id } }
+    }
 }
 
 nonisolated struct Bucket: Decodable, Sendable, Hashable, Identifiable {
