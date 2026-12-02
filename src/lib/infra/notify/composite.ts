@@ -14,12 +14,16 @@ import {
 } from '$lib/repo/notifications';
 import { sendNtfy, type NtfyToken } from './ntfy';
 import { sendWebPush, type WebPushConfig } from './webpush';
+import { buildApnsPayload, type ApnsSender } from './apns';
+import { listApnsDevices, removeApnsDevice } from '$lib/repo/apns-devices';
 
 export interface CompositeNotifierConfig {
 	origin: string;
 	webPush: WebPushConfig | null;
 	/** Scoped to its own origin inside sendNtfy — never sent to a user-chosen host. */
 	ntfyToken?: NtfyToken;
+	/** Ledger for iOS. Null when no APNs key is configured. */
+	apns?: ApnsSender | null;
 }
 
 /**
@@ -85,6 +89,23 @@ export function createCompositeNotifier(
 						sendWebPush(webPush, sub, outbound).then((result) => {
 							if (result === 'gone') return recordPushFailure(db, sub.endpoint, true);
 							if (result === 'failed') return recordPushFailure(db, sub.endpoint, false);
+						})
+					);
+				}
+			}
+			// The iPhone app is a push channel like the browser's: the same
+			// "Push" switch in notification settings turns both off.
+			if (config.apns && pushUsers.length > 0) {
+				const apns = config.apns;
+				const devices = await listApnsDevices(
+					db,
+					pushUsers.map((r) => r.memberId)
+				);
+				const payload = buildApnsPayload(eventType, msg);
+				for (const d of devices) {
+					jobs.push(
+						apns.send(d, payload, msg.tag).then((result) => {
+							if (result === 'gone') return removeApnsDevice(db, d.deviceToken);
 						})
 					);
 				}

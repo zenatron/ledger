@@ -36,6 +36,13 @@ const EnvSchema = v.pipe(
 		VAPID_SUBJECT: v.optional(v.string()),
 		NTFY_SERVER_URL: v.optional(v.pipe(v.string(), v.url())),
 		NTFY_DEFAULT_TOKEN: v.optional(v.string()),
+		// Apple Push for Ledger for iOS. An APNs auth key (.p8) from the Apple
+		// developer account: its contents (newlines may be written as \n) or a path.
+		APNS_KEY_ID: v.optional(v.string()),
+		APNS_TEAM_ID: v.optional(v.string()),
+		APNS_KEY: v.optional(v.string()),
+		APNS_KEY_FILE: v.optional(v.string()),
+		APNS_BUNDLE_ID: v.optional(v.string(), 'sh.pvi.ledger'),
 
 		// Phase 6 — barcode product lookup
 		BARCODE_LOOKUP_URL: v.optional(v.pipe(v.string(), v.url())),

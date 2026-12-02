@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Archive Ledger and upload it to App Store Connect, where it appears in
+# TestFlight once processing finishes (usually 5–15 minutes).
+#
+# Needs an App Store Connect API key (Users and Access → Integrations →
+# App Store Connect API, role "App Manager"). Export these first:
+#   ASC_KEY_ID        e.g. 2X9R4HXF34
+#   ASC_ISSUER_ID     the UUID shown above the keys table
+#   ASC_KEY_PATH      path to the downloaded AuthKey_<id>.p8
+# and set DEVELOPMENT_TEAM in Config/Local.xcconfig.
+#
+# Run from ios/:  scripts/testflight.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+: "${ASC_KEY_ID:?set ASC_KEY_ID}"
+: "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
+: "${ASC_KEY_PATH:?set ASC_KEY_PATH}"
+grep -q '^DEVELOPMENT_TEAM = [A-Z0-9]\{10\}' Config/Local.xcconfig 2>/dev/null \
+  || { echo "Set DEVELOPMENT_TEAM in Config/Local.xcconfig (see Local.example.xcconfig)"; exit 1; }
+
+xcodegen
+AUTH=(-allowProvisioningUpdates
+  -authenticationKeyID "$ASC_KEY_ID"
+  -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+  -authenticationKeyPath "$ASC_KEY_PATH")
+
+xcodebuild -project Ledger.xcodeproj -scheme Ledger -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/Ledger.xcarchive \
+  "${AUTH[@]}" archive
+
+# Uploads straight to App Store Connect; the build number is bumped for you.
+xcodebuild -exportArchive -archivePath build/Ledger.xcarchive \
+  -exportOptionsPlist Config/ExportOptions.plist -exportPath build/export \
+  "${AUTH[@]}"
+
+echo "Uploaded. It shows up under TestFlight in App Store Connect once processed."

@@ -1,0 +1,6 @@
+// Shared build settings. Per-developer values (your Apple team) live in
+// Local.xcconfig, which is git-ignored — copy Local.example.xcconfig to start.
+LEDGER_BUNDLE_ID = sh.pvi.ledger
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
