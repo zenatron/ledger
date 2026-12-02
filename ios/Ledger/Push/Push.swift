@@ -23,6 +23,10 @@ final class Push {
     var pendingCompose = false
     /// Bumped when a notification arrives in the foreground, so lists refresh.
     private(set) var arrivals = 0
+
+    /// Something changed outside a screen's own flow (Harmony acted): screens
+    /// listening for arrivals reload, as they do for a notification.
+    func dataChanged() { arrivals += 1 }
     /// Requests waiting on this person: the Ledger tab badge and the app icon's.
     private(set) var awaiting = 0
 

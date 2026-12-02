@@ -80,6 +80,8 @@ struct PlanScreen: View {
             .navigationTitle("Plan")
             .navigationSubtitle(me.workspace.name)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path.append(CalendarRoute()) } label: {
                         Image(systemName: "calendar")

@@ -86,6 +86,14 @@ struct MainTabs: View {
         .onChange(of: Connectivity.shared.reconnects) {
             Task { await session.refreshMe() }
         }
+        .sheet(isPresented: Binding(get: { AppRoutes.shared.harmonyOpen }, set: { AppRoutes.shared.harmonyOpen = $0 })) {
+            HarmonySheet(me: me)
+        }
+        .onChange(of: AppRoutes.shared.tab) { _, t in
+            guard let t else { return }
+            tab = t
+            AppRoutes.shared.tab = nil
+        }
         .sensoryFeedback(.selection, trigger: tab)
         // A tapped notification opens its purchase, which lives on the Ledger tab.
         .onChange(of: Push.shared.pendingPurchaseId) { _, id in if id != nil { tab = 0 } }

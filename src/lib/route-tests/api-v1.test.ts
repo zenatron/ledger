@@ -36,6 +36,9 @@ const calendar = await import('../../routes/api/v1/calendar/+server');
 const bucketsApi = await import('../../routes/api/v1/buckets/+server');
 const statementApi = await import('../../routes/api/v1/statement/+server');
 const notificationsApi = await import('../../routes/api/v1/notifications/+server');
+const harmonyApi = await import('../../routes/api/v1/harmony/+server');
+const harmonyExec = await import('../../routes/api/v1/harmony/execute/+server');
+const parseApi = await import('../../routes/api/v1/purchases/parse/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -438,5 +441,39 @@ describe('Plan writes', () => {
 		expect(r.json.summaryCadence).toBe('weekly');
 		const kid = await call(notificationsApi.GET, s.kidToken, 'GET');
 		expect(kid.json.events.find((e: { id: string }) => e.id === 'stale_nudge').push).toBe(true);
+	});
+
+	it('asks Harmony and acts on what it proposes', async () => {
+		const s = await seed();
+		const asked = await call(harmonyApi.POST, s.ownerToken, 'POST', {
+			query: 'how much is safe to spend?'
+		});
+		expect(asked.status).toBe(200);
+		expect(asked.json.intent).toBe('safe_to_spend');
+		expect(typeof asked.json.answer).toBe('string');
+
+		const done = await call(harmonyExec.POST, s.ownerToken, 'POST', {
+			proposal: {
+				intent: 'create_income',
+				source: 'Tutoring',
+				amount: 120,
+				monthly: false,
+				dayOfMonth: 1,
+				currency: 'USD'
+			}
+		});
+		expect(done.status).toBe(200);
+		expect(done.json.answer).toMatch(/Tutoring/);
+		const inc = await call(income.GET, s.ownerToken, 'GET');
+		expect(inc.json.entries.some((e: { source: string }) => e.source === 'Tutoring')).toBe(true);
+	});
+
+	it('reads a sentence into purchase fields without writing anything', async () => {
+		const s = await seed();
+		const r = await call(parseApi.POST, s.ownerToken, 'POST', { text: '23 on lunch at Chipotle' });
+		expect(r.status).toBe(200);
+		expect(r.json).toMatchObject({ amount: '23', merchantName: 'Chipotle' });
+		const none = await call(parseApi.POST, s.ownerToken, 'POST', { text: '  ' });
+		expect(none.json.empty).toBe(true);
 	});
 });

@@ -37,6 +37,8 @@ struct IncomeScreen: View {
             .navigationTitle("Income")
             .navigationSubtitle(me.workspace.name)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { composing = true } label: { Image(systemName: "plus") }
                         .buttonStyle(.glassProminent)

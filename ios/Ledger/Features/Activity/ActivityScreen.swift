@@ -71,6 +71,8 @@ struct ActivityScreen: View {
                 PurchaseDetailScreen(id: ref.id, me: me)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         path.append(StatementRoute(month: activity?.meta.rangeFrom.prefix(7).description))

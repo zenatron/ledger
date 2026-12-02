@@ -11,6 +11,7 @@ struct LedgerScreen: View {
     @State private var decided = 0
     @State private var path = NavigationPath()
     @State private var composing = false
+    @State private var describe: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -83,8 +84,10 @@ struct LedgerScreen: View {
                     WorkspaceMark(name: me.workspace.name, accent: accent, size: 30)
                 }
                 .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { composing = true } label: {
+                    Button { describe = nil; composing = true } label: {
                         Image(systemName: "plus")
                     }
                     .buttonStyle(.glassProminent)
@@ -108,7 +111,7 @@ struct LedgerScreen: View {
                 PurchaseDetailScreen(id: ref.id, me: me) { model.removeFromQueue(ref.id) }
             }
             .sheet(isPresented: $composing) {
-                NewPurchaseSheet(me: me) { _ in
+                NewPurchaseSheet(me: me, describe: describe) { _ in
                     Task { if let api = session.api { await model.load(api, session: session) } }
                 }
             }
@@ -117,6 +120,13 @@ struct LedgerScreen: View {
                 Push.shared.pendingPurchaseId = nil
                 composing = false
                 path = NavigationPath([PurchaseRef(id: id)])
+            }
+            .onChange(of: AppRoutes.shared.describe) { _, text in
+                guard let text else { return }
+                AppRoutes.shared.describe = nil
+                path = NavigationPath()
+                describe = text
+                composing = true
             }
             .onChange(of: Push.shared.pendingCompose, initial: true) { _, go in
                 guard go else { return }

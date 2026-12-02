@@ -6,6 +6,8 @@ import SwiftUI
 /// server's approval policy decides where each one lands, exactly as on the web.
 struct NewPurchaseSheet: View {
     let me: Me
+    /// A sentence to read into the fields on open (Harmony's "log a purchase").
+    var describe: String? = nil
     var onCreated: (Created) -> Void = { _ in }
 
     @Environment(Session.self) private var session
@@ -27,9 +29,12 @@ struct NewPurchaseSheet: View {
     @State private var busy = false
     @State private var errorText: String?
     @State private var created = 0
+    @State private var describeText = ""
+    @State private var parsing = false
+    @State private var describeNote: String?
     @FocusState private var focus: Field?
 
-    private enum Field { case amount, item, merchant, note }
+    private enum Field { case amount, item, merchant, note, describe }
 
     var body: some View {
         NavigationStack {
@@ -48,7 +53,9 @@ struct NewPurchaseSheet: View {
                         .foregroundStyle(Palette.ink3)
                         .padding(.top, 10)
 
-                    amountField.padding(.top, 20)
+                    describeLine.padding(.top, 16)
+
+                    amountField.padding(.top, 12)
 
                     field("What was it?", text: $itemName, focus: .item)
                         .padding(.top, 8)
@@ -138,6 +145,11 @@ struct NewPurchaseSheet: View {
             // Focus the amount once the sheet has settled; doing it in the same
             // frame as presentation leaves the keyboard half-attached.
             .task {
+                if let describe, !describe.isEmpty {
+                    describeText = describe
+                    await parseDescription()
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(350))
                 if focus == nil && amount.isEmpty { focus = .amount }
             }
@@ -156,6 +168,60 @@ struct NewPurchaseSheet: View {
 
     private var currencySymbol: String {
         Format.money(0, me.workspace.currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
+    }
+
+    /// Type or dictate it in one go — "23 on lunch at Chipotle" — and the
+    /// fields fill themselves. The server's own parser; nothing is saved.
+    private var describeLine: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").foregroundStyle(accent)
+                TextField("Say it: “23 on lunch at Chipotle”", text: $describeText)
+                    .font(Typeface.body(16))
+                    .foregroundStyle(Palette.ink)
+                    .focused($focus, equals: .describe)
+                    .submitLabel(.go)
+                    .onSubmit { Task { await parseDescription() } }
+                if parsing {
+                    ProgressView()
+                } else if !describeText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button("Fill in") { Task { await parseDescription() } }
+                        .font(Typeface.body(15, .semibold))
+                        .tint(accent)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline))
+            if let describeNote {
+                Text(describeNote).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+            }
+        }
+    }
+
+    private func parseDescription() async {
+        let text = describeText.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, !parsing, let api = session.api else { return }
+        parsing = true
+        defer { parsing = false }
+        do {
+            let d: ParsedPurchase = try await api.post("purchases/parse", body: ["text": text])
+            if d.empty == true || (d.amount == nil && d.itemName == nil && d.merchantName == nil) {
+                describeNote = "Couldn't make anything out of that. Try “23 on lunch at Chipotle”."
+                return
+            }
+            if let a = d.amount { amount = a }
+            if let i = d.itemName { itemName = i }
+            if let m = d.merchantName { merchant = m }
+            if let day = d.spentAt, let date = me.date(ymd: day) { spentOn = date }
+            if let c = d.categoryId, me.categories.contains(where: { $0.id == c }) { categoryId = c }
+            describeNote = "Filled in. Check it over before you save."
+            Haptics.success()
+            focus = nil
+        } catch {
+            describeNote = "Couldn't reach Harmony just now. Fill the fields in below."
+        }
     }
 
     private var amountField: some View {
@@ -429,4 +495,13 @@ struct CameraPicker: UIViewControllerRepresentable {
             parent.dismiss()
         }
     }
+}
+
+nonisolated struct ParsedPurchase: Decodable, Sendable {
+    let empty: Bool?
+    let amount: String?
+    let itemName: String?
+    let merchantName: String?
+    let spentAt: String?
+    let categoryId: String?
 }
