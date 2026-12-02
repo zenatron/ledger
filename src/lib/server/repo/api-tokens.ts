@@ -3,7 +3,15 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '$lib/db/types';
 import { apiToken, workspace, workspaceMember, user } from '$lib/db/schema';
 
-export type ApiScope = 'read' | 'write' | 'approve';
+/**
+ * `admin` is the household's own phone acting as its owner would in Settings:
+ * members' roles and rules, the AI model, bank connections, API tokens,
+ * deleting the workspace. Only the app's sign-in hand-off grants it (see
+ * APP_SCOPES); a token made in Settings → API never can, so a key handed to
+ * an assistant can't mint itself a stronger one or change who's in charge.
+ */
+export type ApiScope = 'read' | 'write' | 'approve' | 'admin';
+/** What Settings → API offers. Deliberately not `admin`. */
 export const API_SCOPES: readonly ApiScope[] = ['read', 'write', 'approve'];
 
 /** Human-facing token: "ldg_" + 32 random bytes as base64url. Shown once. */

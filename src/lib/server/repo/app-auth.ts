@@ -19,7 +19,7 @@ const VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 export const APP_REDIRECT = 'ledger://auth';
 
 /** What an app sign-in grants: the same verbs as the web app. */
-export const APP_SCOPES: ApiScope[] = ['read', 'write', 'approve'];
+export const APP_SCOPES: ApiScope[] = ['read', 'write', 'approve', 'admin'];
 
 export function isValidChallenge(c: string | null): c is string {
 	return !!c && CHALLENGE_RE.test(c);

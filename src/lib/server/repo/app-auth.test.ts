@@ -33,7 +33,7 @@ describe('app sign-in code exchange', () => {
 		expect(out).not.toBeNull();
 		const authed = await authenticateToken(db, out!.secret, t0);
 		expect(authed?.member.id).toBe(ws.ownerMemberId);
-		expect(authed?.scopes).toEqual(['read', 'write', 'approve']);
+		expect(authed?.scopes).toEqual(['read', 'write', 'approve', 'admin']); // the household's own phone; see APP_SCOPES;
 	});
 
 	it('refuses the wrong verifier, and spends the code doing so', async () => {

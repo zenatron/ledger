@@ -14,6 +14,8 @@ import { listApnsDevices } from '$lib/repo/apns-devices';
 let h: TestDb | undefined;
 vi.mock('$lib/server/db', () => ({ getDb: () => h!.db }));
 vi.mock('$lib/server/notify', () => ({ getNotifier: () => ({ notify: async () => {} }) }));
+// The settings pages read deployment config (no SimpleFIN, no model, no keys here).
+vi.mock('$lib/server/env', () => ({ getEnv: () => ({ SIMPLEFIN_ALLOWED_HOSTS: '' }) }));
 // The web handlers Plan and Income bind take the full port bag; none of these
 // reach for blobs, images or a model.
 vi.mock('$lib/server/deps', async () => {
@@ -43,6 +45,15 @@ const categoriesApi = await import('../../routes/api/v1/categories/+server');
 const appearanceApi = await import('../../routes/api/v1/appearance/+server');
 const membersApi = await import('../../routes/api/v1/members/+server');
 const securityApi = await import('../../routes/api/v1/security/+server');
+const adminMembers = await import('../../routes/api/v1/admin/members/+server');
+const adminAdvanced = await import('../../routes/api/v1/admin/advanced/+server');
+const adminTokens = await import('../../routes/api/v1/admin/tokens/+server');
+const adminFlags = await import('../../routes/api/v1/admin/flags/+server');
+const adminWorkspace = await import('../../routes/api/v1/admin/workspace/+server');
+const adminIntelligence = await import('../../routes/api/v1/admin/intelligence/+server');
+const adminBank = await import('../../routes/api/v1/admin/bank/+server');
+const reconcileApi = await import('../../routes/api/v1/reconcile/+server');
+const reconcileImport = await import('../../routes/api/v1/reconcile/[importId=uuid]/+server');
 
 afterEach(async () => {
 	await h?.close();
@@ -57,16 +68,25 @@ async function seed() {
 		display: 'Kid',
 		policy: { mode: 'always', routing: { mode: 'any_of', approver_ids: [ws.ownerMemberId] } }
 	});
-	const mint = async (memberId: string) =>
+	const mint = async (memberId: string, admin = false) =>
 		(
 			await createToken(h!.db, uuidv7, new Date(), {
 				workspaceMemberId: memberId,
 				name: 'test',
-				scopes: ['read', 'write', 'approve'],
+				scopes: admin ? ['read', 'write', 'approve', 'admin'] : ['read', 'write', 'approve'],
 				expiresAt: null
 			})
 		).secret;
-	return { db: h.db, ws, kid, ownerToken: await mint(ws.ownerMemberId), kidToken: await mint(kid) };
+	return {
+		db: h.db,
+		ws,
+		kid,
+		ownerToken: await mint(ws.ownerMemberId),
+		kidToken: await mint(kid),
+		// What the app's sign-in hand-off grants: the household's own phone.
+		ownerApp: await mint(ws.ownerMemberId, true),
+		kidApp: await mint(kid, true)
+	};
 }
 
 async function call(
@@ -74,7 +94,8 @@ async function call(
 	token: string,
 	method: string,
 	body?: unknown,
-	path = '/api/v1/x'
+	path = '/api/v1/x',
+	params: Record<string, string> = {}
 ) {
 	const request = new Request(`http://x${path}`, {
 		method,
@@ -84,7 +105,7 @@ async function call(
 	const res = await handler({
 		request,
 		url: new URL(request.url),
-		params: {},
+		params,
 		getClientAddress: () => '127.0.0.1'
 	} as never);
 	return { status: res.status, json: await res.json() };
@@ -552,5 +573,153 @@ describe('Settings', () => {
 			true
 		);
 		expect((await call(securityApi.GET, s.kidToken, 'GET')).status).toBe(403);
+	});
+});
+
+describe('Admin from the phone', () => {
+	it('needs the app-only admin scope, whatever else a token holds', async () => {
+		const s = await seed();
+		const r = await call(adminAdvanced.GET, s.ownerToken, 'GET');
+		expect(r.status).toBe(403);
+		expect((await call(adminAdvanced.GET, s.ownerApp, 'GET')).status).toBe(200);
+	});
+
+	it("changes a member's approval rule, and refuses a non-owner", async () => {
+		const s = await seed();
+		const list = await call(adminMembers.GET, s.ownerApp, 'GET');
+		expect(list.status).toBe(200);
+		const fields = {
+			memberId: s.kid,
+			mode: 'threshold',
+			threshold: '25',
+			approverIds: [s.ws.ownerMemberId]
+		};
+		expect(
+			(await call(adminMembers.POST, s.kidApp, 'POST', { action: 'policy', fields })).status
+		).toBe(403);
+		const ok = await call(adminMembers.POST, s.ownerApp, 'POST', { action: 'policy', fields });
+		expect(ok.status).toBe(200);
+		const after = await call(adminMembers.GET, s.ownerApp, 'GET');
+		const kid = after.json.members.find((m: { id: string }) => m.id === s.kid);
+		expect(kid.policy).toMatchObject({ mode: 'threshold', threshold_minor: 2500 });
+	});
+
+	it('saves the advanced settings and logs the change', async () => {
+		const s = await seed();
+		const cur = (await call(adminAdvanced.GET, s.ownerApp, 'GET')).json;
+		const fields = {
+			staleAfterHours: 12,
+			reapprovalThresholdPct: cur.reapprovalThresholdPct,
+			maxSealDays: cur.maxSealDays,
+			budgetAlertPct: cur.budgetAlertPct,
+			budgetAlertCooldownHours: cur.budgetAlertCooldownHours,
+			recentDeleteHours: cur.recentDeleteHours,
+			maxNudges: cur.maxNudges,
+			inviteTtlDays: cur.inviteTtlDays,
+			recurringCatchupMax: cur.recurringCatchupMax,
+			weekStartDay: 1
+		};
+		expect(
+			(await call(adminAdvanced.POST, s.ownerApp, 'POST', { action: 'save', fields })).status
+		).toBe(200);
+		const after = (await call(adminAdvanced.GET, s.ownerApp, 'GET')).json;
+		expect(after).toMatchObject({ staleAfterHours: 12, weekStartDay: 1 });
+		const log = await call(securityApi.GET, s.ownerApp, 'GET');
+		expect(
+			log.json.events.some((e: { action: string }) => e.action === 'workspace.settings_changed')
+		).toBe(true);
+	});
+
+	it('mints a token once, never with the admin scope, and revokes it', async () => {
+		const s = await seed();
+		const sneaky = await call(adminTokens.POST, s.ownerApp, 'POST', {
+			action: 'create',
+			fields: { name: 'Claude', scopes: ['read', 'admin'] }
+		});
+		expect(sneaky.status).toBe(422);
+		const made = await call(adminTokens.POST, s.ownerApp, 'POST', {
+			action: 'create',
+			fields: { name: 'Claude', scopes: ['read'] }
+		});
+		expect(made.status).toBe(200);
+		expect(made.json.data.created.secret).toMatch(/^ldg_/);
+		const list = (await call(adminTokens.GET, s.ownerApp, 'GET')).json;
+		const t = list.tokens.find((x: { name: string }) => x.name === 'Claude');
+		expect(t.scopes).toEqual(['read']);
+		expect(
+			(
+				await call(adminTokens.POST, s.ownerApp, 'POST', {
+					action: 'revoke',
+					fields: { tokenId: t.id }
+				})
+			).status
+		).toBe(200);
+	});
+
+	it('flips a workspace switch for an owner only', async () => {
+		const s = await seed();
+		const body = { scope: 'workspace', flag: 'safeToSpendAlertsEnabled', value: true };
+		expect((await call(adminFlags.POST, s.kidApp, 'POST', body)).status).toBe(403);
+		expect((await call(adminFlags.POST, s.ownerApp, 'POST', body)).status).toBe(200);
+	});
+
+	it('reads the AI and bank settings pages', async () => {
+		const s = await seed();
+		expect((await call(adminIntelligence.GET, s.ownerApp, 'GET')).status).toBe(200);
+		expect((await call(adminBank.GET, s.ownerApp, 'GET')).status).toBe(200);
+	});
+
+	it('deletes the workspace only when the name is typed exactly', async () => {
+		const s = await seed();
+		const wrong = await call(adminWorkspace.POST, s.ownerApp, 'POST', {
+			action: 'deleteWorkspace',
+			fields: { workspaceId: s.ws.workspaceId, confirmName: 'nope' }
+		});
+		expect(wrong.status).toBe(422);
+		const me = (await call(adminAdvanced.GET, s.ownerApp, 'GET')).status;
+		expect(me).toBe(200);
+	});
+});
+
+describe('Reconcile from the phone', () => {
+	it('imports a statement, reads its lines, and sets one aside', async () => {
+		const s = await seed();
+		const today = new Date().toISOString().slice(0, 10);
+		const csv = `Date,Description,Amount\n${today},COFFEE SHOP,-4.50\n${today},BOOKS,-12.00\n`;
+		const up = await call(reconcileApi.POST, s.ownerToken, 'POST', {
+			action: 'upload',
+			fields: { csv, format: 'csv', filename: 'march.csv' }
+		});
+		expect(up.status).toBe(200);
+		const importId = String(up.json.data.redirect).split('/').pop()!;
+		const list = (await call(reconcileApi.GET, s.ownerToken, 'GET')).json;
+		expect(list.imports.length).toBe(1);
+
+		const detail = await call(reconcileImport.GET, s.ownerToken, 'GET', undefined, '/x', {
+			importId
+		});
+		expect(detail.status).toBe(200);
+		expect(detail.json.lines.length).toBe(2);
+		const line = detail.json.lines[0];
+		const ignored = await call(
+			reconcileImport.POST,
+			s.ownerToken,
+			'POST',
+			{ action: 'ignore', fields: { lineId: line.id } },
+			'/x',
+			{ importId }
+		);
+		expect(ignored.status).toBe(200);
+	});
+
+	it("hands back the headers when it can't tell the columns apart", async () => {
+		const s = await seed();
+		const r = await call(reconcileApi.POST, s.ownerToken, 'POST', {
+			action: 'upload',
+			fields: { csv: 'Foo,Bar,Baz\n1,2,3\n', format: 'csv', filename: 'odd.csv' }
+		});
+		expect(r.status).toBe(422);
+		expect(r.json.error.data.needsMapping).toBe(true);
+		expect(r.json.error.data.headers).toEqual(['Foo', 'Bar', 'Baz']);
 	});
 });
