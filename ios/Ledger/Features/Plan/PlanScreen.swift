@@ -440,7 +440,8 @@ struct PlanScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             if b.buckets.isEmpty {
                 EmptyCard(symbol: "wallet.bifold", title: "No buckets yet",
-                          text: "Set money aside on a schedule for something specific, like a trip or an emergency fund.")
+                          text: "Set money aside on a schedule for something specific, like a trip or an emergency fund.",
+                          action: ("New Bucket", { sheet = .newBucket }))
             } else {
                 bucketsHero(b)
             }
@@ -452,17 +453,7 @@ struct PlanScreen: View {
             }
             if !allowances.isEmpty || b.isOwner {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "Allowances", count: allowances.isEmpty ? nil : allowances.count) {
-                        if b.isOwner && !b.withoutAllowance.isEmpty {
-                            Button { sheet = .newAllowance } label: {
-                                Label("Allowance", systemImage: "plus")
-                                    .font(Typeface.body(15, .medium))
-                                    .foregroundStyle(accent)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.trailing, allowances.isEmpty ? 0 : 8)
-                        }
-                    }
+                    SectionHeader(title: "Allowances", count: allowances.isEmpty ? nil : allowances.count)
                     if allowances.isEmpty {
                         Text("Give someone a set amount to spend on their own, topped up on a schedule. Overages must be approved by an owner.")
                             .font(Typeface.body(14))
@@ -470,6 +461,19 @@ struct PlanScreen: View {
                             .padding(.horizontal, 4)
                     } else {
                         CardStack { ForEach(allowances) { bucketRow($0, b) } }
+                    }
+                    // Like Add Budget: the list ends with the way to add to it.
+                    if b.isOwner && !b.withoutAllowance.isEmpty {
+                        Button { sheet = .newAllowance } label: {
+                            Label("Add Allowance", systemImage: "plus.circle.fill")
+                                .font(Typeface.body(16, .medium))
+                                .foregroundStyle(accent)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 10)
+                                .padding(.horizontal, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RowPressStyle())
                     }
                 }
             }
@@ -672,6 +676,8 @@ struct EmptyCard: View {
     let symbol: String
     let title: String
     let text: String
+    /// The one thing to do about it, as the empty states in Apple's own apps offer.
+    var action: (String, () -> Void)? = nil
     @Environment(\.ledgerAccent) private var accent
 
     var body: some View {
@@ -686,6 +692,12 @@ struct EmptyCard: View {
                 .font(Typeface.body(15))
                 .foregroundStyle(Palette.ink3)
                 .multilineTextAlignment(.center)
+            if let action {
+                Button(action.0, action: action.1)
+                    .buttonStyle(.glassProminent)
+                    .font(Typeface.body(16, .semibold))
+                    .padding(.top, 10)
+            }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 40)

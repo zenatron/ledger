@@ -91,15 +91,25 @@ struct IncomeScreen: View {
                 Button {
                     withAnimation(.snappy(duration: 0.24)) { showPast.toggle() }
                 } label: {
-                    SectionHeader(title: "Past income", count: past.count) {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14, weight: .medium))
+                    // The disclosure reads as iOS's does: the count, then a chevron that turns.
+                    HStack(spacing: 8) {
+                        Overline(text: "Past income")
+                        Spacer()
+                        Text("\(past.count)")
+                            .font(Typeface.body(14))
+                            .monospacedDigit()
                             .foregroundStyle(Palette.ink3)
-                            .rotationEffect(.degrees(showPast ? 180 : 0))
-                            .padding(.trailing, 6)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink4)
+                            .rotationEffect(.degrees(showPast ? 90 : 0))
                     }
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Past income, \(past.count)")
+                .accessibilityValue(showPast ? "Shown" : "Hidden")
                 .sensoryFeedback(.selection, trigger: showPast)
                 if showPast {
                     CardStack { ForEach(past) { row($0) } }

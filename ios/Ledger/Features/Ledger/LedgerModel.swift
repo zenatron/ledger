@@ -15,17 +15,24 @@ final class LedgerModel {
     private(set) var loadingMore = false
     var errorText: String?
     var search = ""
+    /// Search tokens: one category, one person, or recurring only — the
+    /// ledger's own filter params, picked as iOS picks them (Mail, Photos).
+    var tokens: [LedgerToken] = []
+
+    /// What a load depends on, so typing and token changes both reload.
+    var queryKey: String { search + "|" + tokens.map(\.id).joined(separator: ",") }
 
     private let pageSize = 50
 
     func load(_ api: APIClient, session: Session) async {
         let query = search.trimmingCharacters(in: .whitespaces)
+        let filters = tokenItems
         do {
-            async let page: LedgerPage = api.get("ledger", query: Self.query(query, offset: 0, limit: pageSize))
+            async let page: LedgerPage = api.get("ledger", query: Self.query(query, offset: 0, limit: pageSize) + filters)
             async let sts: SafeToSpend = api.get("safe-to-spend")
             let (p, s) = try await (page, sts)
             // A slower, older search must not overwrite a newer one.
-            guard query == search.trimmingCharacters(in: .whitespaces) else { return }
+            guard query == search.trimmingCharacters(in: .whitespaces), filters == tokenItems else { return }
             sections = p.sections
             if let s = p.sections { Push.shared.setAwaiting(s.toDecide.count) }
             entries = p.entries
@@ -71,7 +78,7 @@ final class LedgerModel {
         defer { loadingMore = false }
         let query = search.trimmingCharacters(in: .whitespaces)
         if let p: LedgerPage = try? await api.get(
-            "ledger", query: Self.query(query, offset: entries.count, limit: pageSize))
+            "ledger", query: Self.query(query, offset: entries.count, limit: pageSize) + tokenItems)
         {
             let seen = Set(entries.map(\.id))
             entries += p.entries.filter { !seen.contains($0.id) }
@@ -90,9 +97,32 @@ final class LedgerModel {
             sleeping: s.sleeping)
     }
 
+    /// Tokens as the web ledger's own params; a later token of a kind replaces an earlier one.
+    private var tokenItems: [URLQueryItem] {
+        var byKind: [LedgerToken.Kind: LedgerToken] = [:]
+        for t in tokens { byKind[t.kind] = t }
+        return byKind.values.sorted { $0.id < $1.id }.map { t in
+            switch t.kind {
+            case .category: URLQueryItem(name: "category", value: t.value)
+            case .member: URLQueryItem(name: "member", value: t.value)
+            case .recurring: URLQueryItem(name: "recurring", value: "1")
+            }
+        }
+    }
+
     private static func query(_ q: String, offset: Int, limit: Int) -> [URLQueryItem] {
         var items = [URLQueryItem(name: "offset", value: "\(offset)"), .init(name: "limit", value: "\(limit)")]
         if !q.isEmpty { items.append(.init(name: "q", value: q)) }
         return items
     }
+}
+
+/// A filter in the search field.
+struct LedgerToken: Identifiable, Hashable {
+    enum Kind: Hashable { case category, member, recurring }
+    let kind: Kind
+    let value: String
+    let label: String
+    let symbol: String
+    var id: String { "\(kind)-\(value)" }
 }

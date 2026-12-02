@@ -16,7 +16,7 @@ struct LedgerScreen: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if model.search.isEmpty {
+                if model.search.isEmpty && model.tokens.isEmpty {
                     SafeToSpendCard(sts: model.safeToSpend)
                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                         .listRowSeparator(.hidden)
@@ -67,7 +67,7 @@ struct LedgerScreen: View {
                 }
 
                 if model.loaded && model.entries.isEmpty && model.errorText == nil {
-                    Text(model.search.isEmpty ? "Nothing in the ledger yet." : "Nothing matches that.")
+                    Text(model.search.isEmpty && model.tokens.isEmpty ? "Nothing in the ledger yet." : "Nothing matches that.")
                         .font(Typeface.body(16))
                         .foregroundStyle(Palette.ink3)
                         .frame(maxWidth: .infinity)
@@ -85,7 +85,16 @@ struct LedgerScreen: View {
             .navigationSubtitle(model.loaded
                 ? "\(me.workspace.name) · \(model.total) \(model.total == 1 ? "item" : "items")"
                 : me.workspace.name)
-            .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search the ledger…")
+            .searchable(text: $model.search, editableTokens: $model.tokens,
+                        placement: .navigationBarDrawer(displayMode: .always), prompt: "Search the ledger…") { $token in
+                Label(token.label, systemImage: token.symbol)
+            }
+            .searchSuggestions {
+                ForEach(suggestedTokens) { t in
+                    Label(t.label, systemImage: t.symbol)
+                        .searchCompletion(t)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceMark(name: me.workspace.name, accent: accent, size: 30)
@@ -147,7 +156,13 @@ struct LedgerScreen: View {
             .onChange(of: Connectivity.shared.reconnects) {
                 Task { if let api = session.api { await model.load(api, session: session) } }
             }
-            .task(id: model.search) {
+            .onChange(of: model.tokens) { _, tokens in
+                // One of each kind: a newer category replaces the older one.
+                var seen = Set<LedgerToken.Kind>()
+                let kept = tokens.reversed().filter { seen.insert($0.kind).inserted }.reversed()
+                if kept.count != tokens.count { model.tokens = Array(kept) }
+            }
+            .task(id: model.queryKey) {
                 // Debounce typing; the first load runs at once.
                 if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
                 guard !Task.isCancelled, let api = session.api else { return }
@@ -168,6 +183,22 @@ struct LedgerScreen: View {
             }
             .sensoryFeedback(.success, trigger: decided)
         }
+    }
+
+    /// What the typed text could mean as a filter: a category, a person, recurring.
+    private var suggestedTokens: [LedgerToken] {
+        let q = model.search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return [] }
+        var out: [LedgerToken] = me.categories
+            .filter { $0.name.lowercased().contains(q) }
+            .map { LedgerToken(kind: .category, value: $0.id, label: [$0.icon, $0.name].compactMap { $0 }.joined(separator: " "), symbol: "tag") }
+        out += me.members
+            .filter { $0.name.lowercased().contains(q) }
+            .map { LedgerToken(kind: .member, value: $0.id, label: $0.name, symbol: "person") }
+        if "recurring".hasPrefix(q) || "repeat".hasPrefix(q) {
+            out.append(LedgerToken(kind: .recurring, value: "1", label: "Recurring", symbol: "repeat"))
+        }
+        return out.filter { t in !model.tokens.contains(t) }
     }
 
     @ViewBuilder
