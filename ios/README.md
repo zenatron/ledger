@@ -118,14 +118,17 @@ One-time setup:
 2. In App Store Connect, create an app with bundle ID `sh.pvi.ledger` (or set
    `LEDGER_BUNDLE_ID` in Local.xcconfig). The App Store name must be unique, so
    "Ledger" itself may be taken; the home-screen name stays "Ledger" either way.
-3. Create an App Store Connect API key (Users and Access → Integrations, role
-   App Manager) and download the `.p8`.
+3. Be signed in to that team in Xcode (Settings → Accounts). Signing is
+   automatic: the first run registers the app and widget IDs, the App Group
+   and the shared keychain group. On a machine with no Xcode account (CI),
+   use an App Store Connect API key instead (Users and Access → Integrations,
+   role App Manager) and export `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+   `ASC_KEY_PATH` before running the script.
 
 Each build:
 
 ```bash
 cd ios
-export ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/keys/AuthKey_….p8
 scripts/testflight.sh
 ```
 
