@@ -143,14 +143,8 @@ struct PlanScreen: View {
             .navigationDestination(for: PurchaseItem.self) { item in
                 PurchaseDetailScreen(id: item.id, initial: item, me: me)
             }
-            .confirmationDialog(
-                "Archive \(archiving?.name ?? "this bucket")?",
-                isPresented: Binding(get: { archiving != nil }, set: { if !$0 { archiving = nil } }),
-                titleVisibility: .visible, presenting: archiving
-            ) { b in
-                Button("Archive", role: .destructive) { Task { await bucketAct("archive", b) } }
-            } message: { _ in
-                Text("Its balance and history stay, but it stops accruing.")
+            .archiveBucketDialog($archiving, plan: page?.buckets ?? .empty) { b, to in
+                await archive(b, into: to)
             }
             .confirmationDialog(
                 "End \(ending?.itemName ?? "this charge")?",
@@ -438,7 +432,7 @@ struct PlanScreen: View {
         let regular = b.buckets.filter { !$0.isAllowance }
         let allowances = b.buckets.filter(\.isAllowance)
         VStack(alignment: .leading, spacing: 24) {
-            if b.buckets.isEmpty {
+            if b.buckets.isEmpty && (b.archivedMinor ?? 0) == 0 {
                 EmptyCard(symbol: "wallet.bifold", title: "No buckets yet",
                           text: "Set money aside on a schedule for something specific, like a trip or an emergency fund.",
                           action: ("New Bucket", { sheet = .newBucket }))
@@ -499,9 +493,18 @@ struct PlanScreen: View {
             .monospacedDigit()
             .padding(.top, 2)
 
-            if b.buckets.count > 1 {
-                Ribbon(parts: b.buckets.map { .init(id: $0.id, color: color(of: $0), minor: $0.balanceMinor) })
+            let archived = b.archivedMinor ?? 0
+            if b.buckets.count + (archived > 0 ? 1 : 0) > 1 {
+                Ribbon(parts: b.buckets.map { .init(id: $0.id, color: color(of: $0), minor: $0.balanceMinor) }
+                       + (archived > 0 ? [.init(id: "archived", color: Palette.ink4, minor: archived)] : []))
                     .padding(.top, 18)
+            }
+            // Archiving stops a bucket; it doesn't spend what's in it.
+            if archived != 0 {
+                Text("\(Format.money(archived, b.currency)) of this is in archived buckets.")
+                    .font(Typeface.body(13))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.top, 10)
             }
             if !overdrawn.isEmpty {
                 Rule().padding(.top, 14)
@@ -630,6 +633,22 @@ struct PlanScreen: View {
     private func saved() {
         changed += 1
         Task { await load() }
+    }
+
+    private func archive(_ b: Bucket, into to: Bucket?) async {
+        guard let api = session.api else { return }
+        do {
+            var fields = ["bucketId": b.id]
+            if let to { fields["transferTo"] = to.id }
+            try await api.act("buckets", "archive", fields)
+            Haptics.warning()
+            changed += 1
+            await load()
+        } catch {
+            Haptics.error()
+            session.handle(error)
+            errorText = error.localizedDescription
+        }
     }
 
     private func bucketAct(_ action: String, _ b: Bucket) async {

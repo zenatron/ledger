@@ -176,27 +176,50 @@ final class PlanAndIncomeUITests: XCTestCase {
 
     // MARK: buckets
 
-    func testBucketCreateMoveArchive() {
-        launch("-LedgerTab", "2", "-LedgerPlan", "buckets")
-        clearLeftovers(menuItem: "Archive…", confirmLabel: "Archive")
-        let name = "UITest trip \(tag)"
+    /// Archive from the row's menu, answering the "where does the money go?"
+    /// sheet with `choice` (a button label), or whichever archive button it offers.
+    private func archiveBucket(_ name: String, choice: String? = nil) {
+        hold(name, then: "Archive…")
+        if let choice {
+            let b = app.buttons[choice].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(choice) in the archive sheet")
+            b.tap()
+        } else {
+            let keep = app.buttons["Archive and Keep It Here"].firstMatch
+            if keep.waitForExistence(timeout: 3) { keep.tap() } else { confirm("Archive") }
+        }
+        waitGone(name)
+    }
+
+    private func createBucket(_ name: String, amount: String) {
         let add = app.buttons["New bucket"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-
-        type(app.textFields["Amount"], "50")
+        type(app.textFields["Amount"], amount)
         type(app.textFields["What's it for? A trip, a rainy day…"], name + "\n")
         let onlyMe = app.buttons["Only me"]
         scrollTo(onlyMe)
         onlyMe.tap()
         shot("bucket-new")
         tapNavButton("Create")
-
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
+    }
+
+    func testBucketCreateMoveArchive() {
+        launch("-LedgerTab", "2", "-LedgerPlan", "buckets")
+        var n = 0
+        while leftovers().firstMatch.waitForExistence(timeout: 3) && n < 8 {
+            archiveBucket(leftovers().firstMatch.label)
+            n += 1
+        }
+        let trip = "UITest trip \(tag)"
+        let jar = "UITest jar \(tag)"
+        createBucket(trip, amount: "50")
         shot("bucket-added")
         XCTAssertTrue(app.staticTexts["Only me"].exists, "the charge scope shows on the row")
+        createBucket(jar, amount: "10")
 
-        hold(name, then: "Move money…")
+        hold(trip, then: "Move money…")
         app.buttons["Add money"].tap()
         type(app.textFields["Amount"], "20")
         shot("bucket-move")
@@ -204,11 +227,17 @@ final class PlanAndIncomeUITests: XCTestCase {
         // Back on the list once the server took it.
         XCTAssertTrue(app.buttons["New bucket"].waitForExistence(timeout: 10))
 
-        app.staticTexts[name].firstMatch.tap()
-        let archive = app.buttons["Archive"]
-        scrollTo(archive)
-        archive.tap()
-        confirm("Archive")
-        waitGone(name)
+        // Archiving a bucket that holds money offers to move it into another.
+        hold(trip, then: "Archive…")
+        let move = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move ' AND label ENDSWITH %@", " to \(jar)")).firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout: 5), "no offer to move the money to \(jar)")
+        shot("bucket-archive-sheet")
+        move.tap()
+        waitGone(trip)
+        // The jar now holds what the trip held (at least the $20 added by hand).
+        let jarRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", jar)).firstMatch
+        XCTAssertTrue(jarRow.waitForExistence(timeout: 10))
+
+        archiveBucket(jar)
     }
 }

@@ -23,7 +23,7 @@ struct BucketSheet: View {
     @State private var chosen: Set<String> = []
     @State private var busy = false
     @State private var errorText: String?
-    @State private var confirmArchive = false
+    @State private var archiving: Bucket?
     @FocusState private var amountFocused: Bool
 
     private var isAllowance: Bool { editing?.isAllowance == true }
@@ -125,7 +125,7 @@ struct BucketSheet: View {
                     .padding(.top, 24)
 
                     if let b = editing, !b.isAllowance {
-                        Button(role: .destructive) { confirmArchive = true } label: {
+                        Button(role: .destructive) { archiving = b } label: {
                             Text("Archive").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(OutlineButtonStyle(tint: Palette.deny))
@@ -149,11 +149,7 @@ struct BucketSheet: View {
                         .disabled(busy || !canSave)
                 }
             }
-            .confirmationDialog("Archive \(editing?.name ?? "this bucket")?", isPresented: $confirmArchive, titleVisibility: .visible) {
-                Button("Archive", role: .destructive) { Task { await archive() } }
-            } message: {
-                Text("Its balance and history stay, but it stops accruing.")
-            }
+            .archiveBucketDialog($archiving, plan: plan) { b, to in await archive(b, into: to) }
             .onAppear(perform: prefill)
             .task {
                 guard editing == nil else { return }
@@ -226,12 +222,14 @@ struct BucketSheet: View {
         }
     }
 
-    private func archive() async {
-        guard let b = editing, let api = session.api else { return }
+    private func archive(_ b: Bucket, into to: Bucket?) async {
+        guard let api = session.api else { return }
         busy = true
         defer { busy = false }
         do {
-            try await api.act("buckets", "archive", ["bucketId": b.id])
+            var fields = ["bucketId": b.id]
+            if let to { fields["transferTo"] = to.id }
+            try await api.act("buckets", "archive", fields)
             Haptics.warning()
             onSaved()
             dismiss()

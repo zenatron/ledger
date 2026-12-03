@@ -89,6 +89,11 @@ nonisolated struct BucketsPlan: Decodable, Sendable {
     let onHandMinor: Int
     let lifetimeSavedMinor: Int
     let buckets: [Bucket]
+    /// What archived buckets still hold; part of `onHandMinor`. Absent from an older server.
+    var archivedMinor: Int? = nil
+
+    static let empty = BucketsPlan(currency: "USD", viewerMemberId: "", isOwner: false, members: [],
+                                   onHandMinor: 0, lifetimeSavedMinor: 0, buckets: [])
 
     func name(of memberId: String) -> String {
         members.first { $0.id == memberId }?.displayName ?? "Someone"
