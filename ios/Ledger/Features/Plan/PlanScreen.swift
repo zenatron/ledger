@@ -20,6 +20,7 @@ struct PlanScreen: View {
     @State private var changed = 0
     @State private var sheet: PlanSheet?
     @State private var archiving: Bucket?
+    @State private var showArchived = false
 
     private enum PlanSheet: Identifiable {
         case newRule, editRule(RecurringRule), restartRule(RecurringRule)
@@ -471,6 +472,98 @@ struct PlanScreen: View {
                     }
                 }
             }
+            if let archived = b.archived, !archived.isEmpty {
+                archivedSection(archived)
+            }
+        }
+    }
+
+    /// Archived buckets, put away rather than gone: their money still counts
+    /// above, and each can come back (paused) by whoever owns it.
+    private func archivedSection(_ archived: [BucketsPlan.ArchivedBucket]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.snappy(duration: 0.24)) { showArchived.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Overline(text: "Archived")
+                    Spacer()
+                    Text("\(archived.count)")
+                        .font(Typeface.body(14))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink3)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink4)
+                        .rotationEffect(.degrees(showArchived ? 90 : 0))
+                }
+                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Archived buckets, \(archived.count)")
+            .accessibilityValue(showArchived ? "Shown" : "Hidden")
+            .sensoryFeedback(.selection, trigger: showArchived)
+
+            if showArchived {
+                CardStack {
+                    ForEach(archived) { a in archivedRow(a) }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                Text("A restored bucket comes back paused. Resume it to start setting money aside again.")
+                    .font(Typeface.body(12))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func archivedRow(_ a: BucketsPlan.ArchivedBucket) -> some View {
+        let tint = a.color.flatMap { UIColor(hexString: $0) }.map { Color($0) } ?? Palette.ink4
+        return HStack(spacing: 14) {
+            CategoryTile(emoji: nil, symbol: "archivebox", size: 40, tint: tint, symbolColor: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(a.name).font(Typeface.body(16)).foregroundStyle(Palette.ink2).lineLimit(1)
+                if !a.mine, let who = a.memberName {
+                    Text("\(who)'s").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(Format.money(a.balanceMinor, a.currency))
+                .font(Typeface.body(15))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink3)
+            if a.mine {
+                Button("Restore") { Task { await restore(a) } }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .tint(accent)
+                    .font(Typeface.body(14, .medium))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .contextMenu {
+            if a.mine {
+                Button { Task { await restore(a) } } label: {
+                    Label("Restore", systemImage: "arrow.uturn.backward")
+                }
+            }
+        }
+    }
+
+    private func restore(_ a: BucketsPlan.ArchivedBucket) async {
+        guard let api = session.api else { return }
+        do {
+            try await api.act("buckets", "restore", ["bucketId": a.id])
+            Haptics.success()
+            changed += 1
+            await load()
+        } catch {
+            Haptics.error()
+            session.handle(error)
+            errorText = error.localizedDescription
         }
     }
 

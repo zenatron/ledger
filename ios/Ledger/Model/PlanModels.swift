@@ -91,6 +91,19 @@ nonisolated struct BucketsPlan: Decodable, Sendable {
     let buckets: [Bucket]
     /// What archived buckets still hold; part of `onHandMinor`. Absent from an older server.
     var archivedMinor: Int? = nil
+    /// Put away, not gone: the owner can restore each (it comes back paused).
+    var archived: [ArchivedBucket]? = nil
+
+    struct ArchivedBucket: Decodable, Sendable, Hashable, Identifiable {
+        let id: String
+        let name: String
+        let color: String?
+        let currency: String
+        let balanceMinor: Int
+        let isAllowance: Bool
+        let memberName: String?
+        let mine: Bool
+    }
 
     static let empty = BucketsPlan(currency: "USD", viewerMemberId: "", isOwner: false, members: [],
                                    onHandMinor: 0, lifetimeSavedMinor: 0, buckets: [])

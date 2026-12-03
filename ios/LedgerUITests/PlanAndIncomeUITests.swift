@@ -188,7 +188,10 @@ final class PlanAndIncomeUITests: XCTestCase {
             let keep = app.buttons["Archive and Keep It Here"].firstMatch
             if keep.waitForExistence(timeout: 3) { keep.tap() } else { confirm("Archive") }
         }
-        waitGone(name)
+        // Gone from the live rows (it may still be named in the Archived list).
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "\(name) still among the buckets")
     }
 
     private func createBucket(_ name: String, amount: String) {
@@ -233,11 +236,23 @@ final class PlanAndIncomeUITests: XCTestCase {
         XCTAssertTrue(move.waitForExistence(timeout: 5), "no offer to move the money to \(jar)")
         shot("bucket-archive-sheet")
         move.tap()
-        waitGone(trip)
+        let tripRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", trip)).firstMatch
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: tripRow)], timeout: 10), .completed)
         // The jar now holds what the trip held (at least the $20 added by hand).
         let jarRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", jar)).firstMatch
         XCTAssertTrue(jarRow.waitForExistence(timeout: 10))
 
+        archiveBucket(jar)
+
+        // Archived isn't gone: open the list, restore it, and it's back (paused).
+        let archivedList = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Archived buckets'")).firstMatch
+        scrollTo(archivedList)
+        XCTAssertTrue(archivedList.waitForExistence(timeout: 10), "no Archived list")
+        archivedList.tap()
+        hold(jar, then: "Restore")
+        let paused = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", jar)).firstMatch
+        XCTAssertTrue(paused.waitForExistence(timeout: 10), "\(jar) not back among the buckets")
+        shot("bucket-restored")
         archiveBucket(jar)
     }
 }
