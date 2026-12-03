@@ -126,10 +126,12 @@ export async function createBucket(
 	return row!;
 }
 
+/** The workspace's live buckets, or with `archived`, the ones put away. */
 export async function listBuckets(
 	db: Db,
 	workspaceId: string,
-	seal: MovementSeal
+	seal: MovementSeal,
+	opts: { archived?: boolean } = {}
 ): Promise<BucketListItem[]> {
 	const rows = await db
 		.select({
@@ -144,7 +146,12 @@ export async function listBuckets(
 		// The seal goes in the join, not the where: a bucket whose only movements
 		// are hidden from this viewer must still be listed, at zero.
 		.leftJoin(bucketTransaction, and(eq(bucket.id, bucketTransaction.bucketId), sealFilter(seal)))
-		.where(and(eq(bucket.workspaceId, workspaceId), ne(bucket.status, 'archived')))
+		.where(
+			and(
+				eq(bucket.workspaceId, workspaceId),
+				opts.archived ? eq(bucket.status, 'archived') : ne(bucket.status, 'archived')
+			)
+		)
 		.groupBy(bucket.id, workspaceMember.id, user.id)
 		.orderBy(bucket.createdAt);
 
@@ -271,7 +278,23 @@ export async function resumeBucket(
 }
 
 /**
- * Stop a bucket for good. Its balance still counts as set aside, so archiving
+ * Bring an archived bucket back, paused: whatever it holds is visible again,
+ * and its schedule waits for Resume, which skips everything missed while it
+ * was away rather than catching it up.
+ */
+export async function restoreBucket(
+	db: Db,
+	scope: { workspaceId: string; memberId: string },
+	bucketId: string
+) {
+	const b = await loadOwnBucket(db, scope, bucketId);
+	if (!b) throw new BucketStateError('Bucket not found');
+	if (b.status !== 'archived') throw new BucketStateError('Only archived buckets can be restored');
+	await db.update(bucket).set({ status: 'paused' }).where(eq(bucket.id, bucketId));
+}
+
+/**
+ * Put a bucket away (restoreBucket brings it back). Its balance still counts as set aside, so archiving
  * one that holds money can move that money into another of the member's
  * buckets in the same step: the two legs are `transfer`s, which shift
  * balances without reading as saving or spending in any period's figures.

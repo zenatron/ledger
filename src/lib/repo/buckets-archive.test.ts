@@ -6,6 +6,8 @@ import {
 	archivedBalance,
 	bucketBalance,
 	lifetimeSaved,
+	listBuckets,
+	restoreBucket,
 	totalSaved,
 	BucketStateError
 } from '$lib/repo/buckets';
@@ -70,5 +72,22 @@ describe('archiving a bucket', () => {
 		const [row] = await db.select().from(bucket).where(eq(bucket.id, trip));
 		expect(row.status).toBe('active');
 		expect(await bucketBalance(db, trip)).toBe(120_00n);
+	});
+
+	it('comes back paused, holding what it held, and only from the archive', async () => {
+		const { db, ws, scope, trip } = await setup();
+		await expect(restoreBucket(db, scope, trip)).rejects.toThrow(BucketStateError);
+		await archiveBucket(db, deps, scope, trip);
+		const seal = { viewerId: ws.ownerMemberId, now: new Date() };
+		expect(
+			(await listBuckets(db, ws.workspaceId, seal, { archived: true })).map((r) => r.bucket.id)
+		).toEqual([trip]);
+
+		await restoreBucket(db, scope, trip);
+		const live = await listBuckets(db, ws.workspaceId, seal);
+		const back = live.find((r) => r.bucket.id === trip)!;
+		expect(back.bucket.status).toBe('paused');
+		expect(back.balanceMinor).toBe(120_00n);
+		expect(await archivedBalance(db, ws.workspaceId, seal)).toBe(0n);
 	});
 });

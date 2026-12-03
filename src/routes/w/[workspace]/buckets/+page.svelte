@@ -10,7 +10,16 @@
 	import { formatMinor, minorToDecimalInput, tryParseMinor } from '$lib/money-format';
 	import { overdraftBy } from '$lib/domain/bucket/flows';
 	import { formatPct } from '$lib/format';
-	import { Archive, CircleHelp, Pause, Pencil, Play, Plus, Wallet } from '@lucide/svelte';
+	import {
+		Archive,
+		ChevronRight,
+		CircleHelp,
+		Pause,
+		Pencil,
+		Play,
+		Plus,
+		Wallet
+	} from '@lucide/svelte';
 	import Money from '$lib/components/Money.svelte';
 	import HeroCard from '$lib/components/HeroCard.svelte';
 	import Ribbon from '$lib/components/Ribbon.svelte';
@@ -991,6 +1000,64 @@
 				</p>
 			{/if}
 		</section>
+	{/if}
+
+	<!--
+		Archived buckets, put away rather than gone. Their money still counts in
+		the total above, so the page shows where it is, and the owner can bring a
+		bucket back — paused, so nothing starts moving until they say so.
+	-->
+	{#if data.archived.length > 0}
+		<details class="group">
+			<summary
+				class="press flex cursor-pointer list-none items-center justify-between px-1 py-1"
+				aria-label="Archived buckets"
+			>
+				<span class="section-label">Archived</span>
+				<span class="flex items-center gap-2 text-[13px]" style="color: var(--ink-3)">
+					<span class="num">{data.archived.length}</span>
+					<ChevronRight class="h-4 w-4 transition-transform group-open:rotate-90" />
+				</span>
+			</summary>
+			<div class="card mt-3 overflow-hidden">
+				{#each data.archived as a, i (a.id)}
+					<div
+						class="flex items-center gap-3 px-4 py-3 {i === data.archived.length - 1
+							? ''
+							: 'hairline'}"
+					>
+						<div
+							class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+							style="background: color-mix(in oklab, {a.color ?? 'var(--ink-4)'} 16%, transparent)"
+						>
+							<Archive class="h-4 w-4" style="color: {a.color ?? 'var(--ink-4)'}" />
+						</div>
+						<div class="min-w-0 flex-1">
+							<p class="truncate text-[15px]" style="color: var(--ink-2)">{a.name}</p>
+							{#if !a.mine}
+								<p class="text-[13px]" style="color: var(--ink-3)">{a.memberName}'s</p>
+							{/if}
+						</div>
+						<span class="num shrink-0 text-[15px]" style="color: var(--ink-3)"
+							>{formatMinor(a.balanceMinor, a.currency)}</span
+						>
+						{#if a.mine}
+							<form
+								method="POST"
+								action="?/restore"
+								use:submit={{ success: `${a.name} restored, paused` }}
+							>
+								<input type="hidden" name="bucketId" value={a.id} />
+								<button class="btn btn-ghost px-3 py-1.5 text-[13px]">Restore</button>
+							</form>
+						{/if}
+					</div>
+				{/each}
+			</div>
+			<p class="mt-2 px-1 text-[12px]" style="color: var(--ink-3)">
+				A restored bucket comes back paused. Resume it to start setting money aside again.
+			</p>
+		</details>
 	{/if}
 </div>
 

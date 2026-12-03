@@ -34,6 +34,7 @@ import {
 	addTransaction,
 	archivedBalance,
 	bucketBalance,
+	restoreBucket,
 	BucketStateError
 } from '$lib/repo/buckets';
 import { refuseAllowanceChange } from '$lib/domain/bucket/scope';
@@ -46,11 +47,12 @@ export async function load(ctx: WorkspaceContext, { params }: LoadEvent) {
 	const db = ctx.db;
 	const ws = ctx.workspace;
 	const seal = { viewerId: ctx.member.id, now: ctx.deps.clock.now() };
-	const [rows, lifetimeSavedMinor, members, archivedMinor] = await Promise.all([
+	const [rows, lifetimeSavedMinor, members, archivedMinor, archivedRows] = await Promise.all([
 		listBuckets(db, ws.id, seal),
 		lifetimeSaved(db, ws.id, seal),
 		listMembers(db, ws.id),
-		archivedBalance(db, ws.id, seal)
+		archivedBalance(db, ws.id, seal),
+		listBuckets(db, ws.id, seal, { archived: true })
 	]);
 	// Everyone a bucket could name, and everyone a scope label has to spell out.
 	const people = members
@@ -69,6 +71,17 @@ export async function load(ctx: WorkspaceContext, { params }: LoadEvent) {
 		onHandMinor: rows.reduce((sum, r) => sum + r.balanceMinor, 0n) + archivedMinor,
 		// The part of that no live bucket shows, so the page can say where it is.
 		archivedMinor,
+		// Put away, not gone: each can be restored (paused) by whoever owns it.
+		archived: archivedRows.map((r) => ({
+			id: r.bucket.id,
+			name: r.bucket.name,
+			color: r.bucket.color,
+			currency: r.bucket.currency,
+			balanceMinor: r.balanceMinor,
+			isAllowance: r.bucket.isAllowance,
+			memberName: r.memberName,
+			mine: r.bucket.memberId === ctx.member.id
+		})),
 		// Gross ever set aside across the workspace — matches the Activity page's
 		// lifetime "Saved" figure. Bigger than on-hand once anything's been spent.
 		lifetimeSavedMinor,
@@ -492,6 +505,22 @@ export const actions = {
 		}
 		try {
 			await archiveBucket(ctx.db, ctx.deps, scope, bucketId, { transferTo });
+		} catch (e) {
+			if (e instanceof BucketStateError) return fail(400, { error: e.message });
+			throw e;
+		}
+		return { ok: true };
+	},
+
+	/** Bring an archived bucket back, paused. */
+	restore: async (ctx: WorkspaceContext, { request }: ActionEvent) => {
+		const bucketId = String((await request.formData()).get('bucketId') ?? '');
+		try {
+			await restoreBucket(
+				ctx.db,
+				{ workspaceId: ctx.workspace.id, memberId: ctx.member.id },
+				bucketId
+			);
 		} catch (e) {
 			if (e instanceof BucketStateError) return fail(400, { error: e.message });
 			throw e;

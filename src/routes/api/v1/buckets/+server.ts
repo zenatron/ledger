@@ -18,6 +18,7 @@ export const POST: RequestHandler = (event) =>
 			'pause',
 			'resume',
 			'archive',
+			'restore',
 			'adjust',
 			'allowance'
 		])
