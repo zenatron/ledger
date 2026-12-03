@@ -1,0 +1,1 @@
+ALTER TYPE "public"."bucket_txn_type" ADD VALUE 'transfer';

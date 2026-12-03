@@ -44,7 +44,14 @@ export const bucketStatus = pgEnum('bucket_status', ['active', 'paused', 'archiv
 // self-hosted endpoint (Ollama etc.), so nothing leaves the box. 'external'
 // allows a third-party API for those who don't mind the privacy trade.
 export const aiMode = pgEnum('workspace_ai_mode', ['off', 'local', 'external']);
-export const bucketTxnType = pgEnum('bucket_txn_type', ['accrual', 'withdrawal', 'adjustment']);
+export const bucketTxnType = pgEnum('bucket_txn_type', [
+	'accrual',
+	'withdrawal',
+	'adjustment',
+	// Money moved between two buckets (archiving one into another): it changes
+	// balances but was never set aside or spent, so period flows skip it.
+	'transfer'
+]);
 // 'sync' is a rolling per-account, per-month import filled by a bank feed.
 export const statementImportFormat = pgEnum('statement_import_format', ['csv', 'pdf', 'sync']);
 /** A card or account statements arrive for. See the `account` table. */

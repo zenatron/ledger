@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { submit } from '$lib/actions/submit';
+	import { dismiss } from '$lib/actions/dismiss';
+	import { modal } from '$lib/actions/modal';
+	import { fade, scale } from 'svelte/transition';
 	import { swipe } from '$lib/actions/swipe';
 	import { page } from '$app/state';
 	import PlanHeader from '$lib/components/PlanHeader.svelte';
@@ -22,6 +25,35 @@
 	let slug = $derived(page.params.workspace);
 
 	type Bucket = (typeof data.buckets)[number];
+
+	/*
+	 * Archiving a bucket that still holds money asks where the money goes. It
+	 * can stay, archived, and keep counting as set aside — or move into another
+	 * of your buckets in the same step. A plain yes/no would leave the money in
+	 * a bucket nobody sees any more.
+	 */
+	let archiving = $state<Bucket | null>(null);
+	let archiveTo = $state('');
+	const archiveTargets = $derived(
+		archiving
+			? data.buckets.filter(
+					(b) =>
+						b.mine &&
+						b.id !== archiving!.id &&
+						b.status !== 'archived' &&
+						b.currency === archiving!.currency
+				)
+			: []
+	);
+	function askArchive(b: Bucket) {
+		archiving = b;
+		const holds = b.balanceMinor > 0n;
+		archiveTo = holds
+			? (data.buckets.find(
+					(x) => x.mine && x.id !== b.id && x.status !== 'archived' && x.currency === b.currency
+				)?.id ?? '')
+			: '';
+	}
 
 	let showNew = $state(false);
 	let createColor = $state<string | null>(null);
@@ -296,23 +328,14 @@
 						</button>
 					</form>
 				{/if}
-				<form
-					method="POST"
-					action="?/archive"
-					use:submit={{
-						confirm: 'Archive this bucket? Its balance and history stay, but it stops accruing.',
-						success: 'Bucket archived'
-					}}
-					class="contents"
+				<button
+					type="button"
+					onclick={() => askArchive(b)}
+					class="press flex h-full w-[88px] flex-col items-center justify-center gap-1 text-[13px] font-semibold"
+					style="background: var(--deny); color: var(--paper)"
 				>
-					<input type="hidden" name="bucketId" value={b.id} />
-					<button
-						class="press flex h-full w-[88px] flex-col items-center justify-center gap-1 text-[13px] font-semibold"
-						style="background: var(--deny); color: var(--paper)"
-					>
-						<Archive class="h-4 w-4" /> Archive
-					</button>
-				</form>
+					<Archive class="h-4 w-4" /> Archive
+				</button>
 			</div>
 		{/if}
 		<div
@@ -433,18 +456,12 @@
 					>
 						<Plus class="h-3.5 w-3.5" /> Adjust
 					</button>
-					<form
-						method="POST"
-						action="?/archive"
-						use:submit={{
-							confirm: 'Archive this bucket? Its balance and history stay, but it stops accruing.',
-							success: 'Bucket archived'
-						}}
-						class="ml-auto"
+					<button
+						type="button"
+						onclick={() => askArchive(b)}
+						class="press ml-auto"
+						style="color: var(--deny)">Archive</button
 					>
-						<input type="hidden" name="bucketId" value={b.id} />
-						<button class="press" style="color: var(--deny)">Archive</button>
-					</form>
 				</div>
 			{/if}
 		</div>
@@ -643,7 +660,7 @@
 		{/snippet}
 	</PlanHeader>
 
-	{#if data.buckets.length > 0}
+	{#if data.buckets.length > 0 || data.archivedMinor !== 0n}
 		<!--
 			The same statement Recurring opens on. On hand is what's in the buckets
 			now; "saved over time" is gross ever set aside (the Activity page's
@@ -672,13 +689,33 @@
 			{/snippet}
 			<Ribbon
 				class="mt-5"
-				parts={data.buckets.map((b) => ({
-					key: b.id,
-					label: b.name,
-					color: colorFor(b),
-					minor: b.balanceMinor
-				}))}
+				parts={[
+					...data.buckets.map((b) => ({
+						key: b.id,
+						label: b.name,
+						color: colorFor(b),
+						minor: b.balanceMinor
+					})),
+					...(data.archivedMinor > 0n
+						? [
+								{
+									key: 'archived',
+									label: 'Archived',
+									color: 'var(--ink-4)',
+									minor: data.archivedMinor
+								}
+							]
+						: [])
+				]}
 			/>
+			<!-- Archiving stops a bucket; it doesn't spend what's in it. Say where
+			     the part of the total that no row below shows is. -->
+			{#if data.archivedMinor !== 0n}
+				<p class="mt-3 text-[13px]" style="color: var(--ink-3)">
+					<span class="num">{formatMinor(data.archivedMinor, data.currency)}</span> of this is in archived
+					buckets.
+				</p>
+			{/if}
 			<!-- On hand nets the overdrawn buckets out of the healthy ones, so it
 			     alone would hide a hole. Name what's underwater instead of leaving
 			     the total to quietly absorb it. -->
@@ -956,3 +993,74 @@
 		</section>
 	{/if}
 </div>
+
+{#if archiving}
+	{@const b = archiving}
+	{@const holds = b.balanceMinor > 0n}
+	<div
+		class="fixed inset-0 z-[60]"
+		style="background: var(--scrim)"
+		use:dismiss={() => (archiving = null)}
+		transition:fade={{ duration: 120 }}
+	></div>
+	<div
+		class="fixed inset-x-4 top-1/2 z-[60] mx-auto max-w-sm -translate-y-1/2"
+		role="alertdialog"
+		aria-modal="true"
+		aria-label="Archive {b.name}?"
+		use:modal={{ initial: '[data-archive-cancel]' }}
+		transition:scale={{ start: 0.95, duration: 160 }}
+	>
+		<form
+			method="POST"
+			action="?/archive"
+			use:submit={{
+				success: archiveTo ? 'Archived, and the money moved' : 'Bucket archived',
+				onSuccess: () => (archiving = null)
+			}}
+			class="card-lg overflow-hidden p-5"
+			style="box-shadow: var(--shadow-float); background: var(--surface)"
+		>
+			<input type="hidden" name="bucketId" value={b.id} />
+			<h2 class="text-[18px] font-semibold" style="color: var(--ink)">Archive {b.name}?</h2>
+			{#if holds}
+				<p class="mt-2 text-[15px] leading-relaxed" style="color: var(--ink-3)">
+					It still holds <span class="num" style="color: var(--ink)"
+						>{formatMinor(b.balanceMinor, b.currency)}</span
+					>. Left here, that money stays set aside, out of sight.
+				</p>
+				{#if archiveTargets.length > 0}
+					<label class="mt-4 block">
+						<span class="section-label mb-1.5 block">The money</span>
+						<select name="transferTo" bind:value={archiveTo} class="field text-[16px]">
+							{#each archiveTargets as t (t.id)}
+								<option value={t.id}>Move it to {t.name}</option>
+							{/each}
+							<option value="">Keep it in {b.name}</option>
+						</select>
+					</label>
+				{/if}
+			{:else}
+				<p class="mt-2 text-[15px] leading-relaxed" style="color: var(--ink-3)">
+					It stops accruing. Its history stays.
+				</p>
+			{/if}
+			<div class="mt-5 flex gap-2.5">
+				<button
+					type="button"
+					data-archive-cancel
+					onclick={() => (archiving = null)}
+					class="btn btn-ghost flex-1 py-2.5 text-[15px]"
+				>
+					Cancel
+				</button>
+				<button
+					class="btn flex-1 py-2.5 text-[15px]"
+					style="background: var(--deny); color: var(--paper)"
+				>
+					{archiveTo ? 'Move and archive' : 'Archive'}
+				</button>
+			</div>
+		</form>
+	</div>
+{/if}

@@ -32,6 +32,8 @@ import {
 	resumeBucket,
 	archiveBucket,
 	addTransaction,
+	archivedBalance,
+	bucketBalance,
 	BucketStateError
 } from '$lib/repo/buckets';
 import { refuseAllowanceChange } from '$lib/domain/bucket/scope';
@@ -44,10 +46,11 @@ export async function load(ctx: WorkspaceContext, { params }: LoadEvent) {
 	const db = ctx.db;
 	const ws = ctx.workspace;
 	const seal = { viewerId: ctx.member.id, now: ctx.deps.clock.now() };
-	const [rows, lifetimeSavedMinor, members] = await Promise.all([
+	const [rows, lifetimeSavedMinor, members, archivedMinor] = await Promise.all([
 		listBuckets(db, ws.id, seal),
 		lifetimeSaved(db, ws.id, seal),
-		listMembers(db, ws.id)
+		listMembers(db, ws.id),
+		archivedBalance(db, ws.id, seal)
 	]);
 	// Everyone a bucket could name, and everyone a scope label has to spell out.
 	const people = members
@@ -60,9 +63,12 @@ export async function load(ctx: WorkspaceContext, { params }: LoadEvent) {
 		// Allowances are set up and changed by owners; everyone sees them.
 		isOwner: ctx.member.role === 'owner',
 		members: people,
-		// What's actually in the visible buckets right now (active + paused;
-		// archived already excluded by listBuckets).
-		onHandMinor: rows.reduce((sum, r) => sum + r.balanceMinor, 0n),
+		// Everything set aside right now, archived buckets included: archiving
+		// stops a bucket, it doesn't spend what it holds. The same figure as
+		// Activity's "in buckets".
+		onHandMinor: rows.reduce((sum, r) => sum + r.balanceMinor, 0n) + archivedMinor,
+		// The part of that no live bucket shows, so the page can say where it is.
+		archivedMinor,
 		// Gross ever set aside across the workspace — matches the Activity page's
 		// lifetime "Saved" figure. Bigger than on-hand once anything's been spent.
 		lifetimeSavedMinor,
@@ -462,14 +468,30 @@ export const actions = {
 		return { ok: true };
 	},
 
+	/**
+	 * Archive a bucket, optionally moving what it holds into another of yours
+	 * first (`transferTo`). Without one the money stays put, archived, and still
+	 * counts as set aside.
+	 */
 	archive: async (ctx: WorkspaceContext, { request }: ActionEvent) => {
-		const bucketId = String((await request.formData()).get('bucketId') ?? '');
+		const form = await request.formData();
+		const bucketId = String(form.get('bucketId') ?? '');
+		const transferTo = String(form.get('transferTo') ?? '') || undefined;
+		const scope = { workspaceId: ctx.workspace.id, memberId: ctx.member.id };
+		if (transferTo) {
+			// An allowance only takes money as its rules allow, transfer or not.
+			const [from, to] = await Promise.all([
+				loadOwnBucket(ctx.db, scope, bucketId),
+				loadOwnBucket(ctx.db, scope, transferTo)
+			]);
+			if (from && to) {
+				const held = await bucketBalance(ctx.db, from.id);
+				const refusal = held > 0n ? refuseAllowanceChange(to, { depositMinor: held }) : null;
+				if (refusal) return fail(403, { error: refusal });
+			}
+		}
 		try {
-			await archiveBucket(
-				ctx.db,
-				{ workspaceId: ctx.workspace.id, memberId: ctx.member.id },
-				bucketId
-			);
+			await archiveBucket(ctx.db, ctx.deps, scope, bucketId, { transferTo });
 		} catch (e) {
 			if (e instanceof BucketStateError) return fail(400, { error: e.message });
 			throw e;

@@ -1943,19 +1943,33 @@ export const TOOLS: McpTool[] = [
 	},
 	{
 		name: 'archive_bucket',
-		description: 'Archive a bucket you no longer use. Its balance and history are kept.',
+		description:
+			'Archive a bucket you no longer use. Its balance and history are kept, and the balance still counts as set aside. Pass transfer_to (another of your buckets) to move what it holds there first.',
 		scope: 'write',
 		inputSchema: {
 			type: 'object',
-			properties: { bucket_id: { type: 'string' } },
+			properties: {
+				bucket_id: { type: 'string' },
+				transfer_to: {
+					type: 'string',
+					description: 'Another of your active buckets to receive the balance'
+				}
+			},
 			required: ['bucket_id'],
 			additionalProperties: false
 		},
 		async handler(ctx, args) {
 			const id = required(args, 'bucket_id');
+			const transferTo =
+				typeof args.transfer_to === 'string' && args.transfer_to ? args.transfer_to : undefined;
 			try {
-				await archiveBucket(ctx.db, scopeOf(ctx), id);
-				return { text: `Archived bucket ${id}.`, data: { bucket_id: id, status: 'archived' } };
+				await archiveBucket(ctx.db, ctx.deps, scopeOf(ctx), id, { transferTo });
+				return {
+					text: transferTo
+						? `Archived bucket ${id} and moved its balance to ${transferTo}.`
+						: `Archived bucket ${id}.`,
+					data: { bucket_id: id, status: 'archived', transfer_to: transferTo ?? null }
+				};
 			} catch (e) {
 				return { text: domainErrText(e), isError: true };
 			}

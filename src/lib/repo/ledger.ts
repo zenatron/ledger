@@ -37,7 +37,7 @@ export interface BucketMovementItem {
 	bucketId: string;
 	bucketName: string;
 	bucketColor: string | null;
-	type: 'accrual' | 'withdrawal' | 'adjustment';
+	type: 'accrual' | 'withdrawal' | 'adjustment' | 'transfer';
 	amountMinor: bigint;
 	currency: string;
 	note: string | null;

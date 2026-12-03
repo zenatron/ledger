@@ -270,15 +270,76 @@ export async function resumeBucket(
 	await db.update(bucket).set({ status: 'active', nextAccrualAt }).where(eq(bucket.id, bucketId));
 }
 
+/**
+ * Stop a bucket for good. Its balance still counts as set aside, so archiving
+ * one that holds money can move that money into another of the member's
+ * buckets in the same step: the two legs are `transfer`s, which shift
+ * balances without reading as saving or spending in any period's figures.
+ * All or nothing — a refused transfer leaves the bucket as it was.
+ */
 export async function archiveBucket(
 	db: Db,
+	deps: { clock: Clock; ids: IdGenerator },
 	scope: { workspaceId: string; memberId: string },
-	bucketId: string
+	bucketId: string,
+	opts: { transferTo?: string } = {}
 ) {
 	const b = await loadOwnBucket(db, scope, bucketId);
 	if (!b) throw new BucketStateError('Bucket not found');
 	if (b.status === 'archived') throw new BucketStateError('Bucket is already archived');
-	await db.update(bucket).set({ status: 'archived' }).where(eq(bucket.id, bucketId));
+
+	await db.transaction(async (tx) => {
+		if (opts.transferTo) {
+			const target = await loadOwnBucket(tx as unknown as Db, scope, opts.transferTo);
+			if (!target || target.id === b.id) throw new BucketStateError('Pick another bucket');
+			if (target.status === 'archived') throw new BucketStateError(`${target.name} is archived`);
+			if (target.currency !== b.currency) {
+				throw new BucketStateError(`${target.name} is in ${target.currency}`);
+			}
+			// The whole balance, sealed movements included: this is a decision, not a display.
+			const balance = await bucketBalance(tx as unknown as Db, b.id);
+			if (balance > 0n) {
+				const at = deps.clock.now();
+				await tx.insert(bucketTransaction).values([
+					{
+						id: deps.ids.newId(),
+						bucketId: b.id,
+						amountMinor: -balance,
+						currency: b.currency,
+						type: 'transfer',
+						note: `Moved to ${target.name}`,
+						createdAt: at
+					},
+					{
+						id: deps.ids.newId(),
+						bucketId: target.id,
+						amountMinor: balance,
+						currency: target.currency,
+						type: 'transfer',
+						note: `From ${b.name}, archived`,
+						createdAt: at
+					}
+				]);
+			}
+		}
+		await tx.update(bucket).set({ status: 'archived' }).where(eq(bucket.id, bucketId));
+	});
+}
+
+/** What the archived buckets still hold: money set aside that no live bucket shows. */
+export async function archivedBalance(
+	db: Db,
+	workspaceId: string,
+	seal: MovementSeal
+): Promise<bigint> {
+	const rows = await db
+		.select({ total: sql<string>`coalesce(sum(${bucketTransaction.amountMinor}), 0)` })
+		.from(bucketTransaction)
+		.innerJoin(bucket, eq(bucketTransaction.bucketId, bucket.id))
+		.where(
+			and(eq(bucket.workspaceId, workspaceId), eq(bucket.status, 'archived'), sealFilter(seal))
+		);
+	return BigInt(rows[0]?.total ?? '0');
 }
 
 export async function addTransaction(
@@ -328,7 +389,8 @@ export async function lifetimeSaved(
 ): Promise<bigint> {
 	const rows = await db
 		.select({
-			total: sql<string>`coalesce(sum(${bucketTransaction.amountMinor}) filter (where ${bucketTransaction.amountMinor} > 0), 0)`
+			// A transfer between buckets was set aside once already, not twice.
+			total: sql<string>`coalesce(sum(${bucketTransaction.amountMinor}) filter (where ${bucketTransaction.amountMinor} > 0 and ${bucketTransaction.type} <> 'transfer'), 0)`
 		})
 		.from(bucketTransaction)
 		.innerJoin(bucket, eq(bucketTransaction.bucketId, bucket.id))
@@ -391,7 +453,8 @@ export async function bucketFlowsInPeriod(
 		db
 			.select({
 				bucketId: bucketTransaction.bucketId,
-				amountMinor: bucketTransaction.amountMinor
+				amountMinor: bucketTransaction.amountMinor,
+				type: bucketTransaction.type
 			})
 			.from(bucketTransaction)
 			.innerJoin(bucket, eq(bucketTransaction.bucketId, bucket.id))
@@ -406,5 +469,12 @@ export async function bucketFlowsInPeriod(
 			.orderBy(bucketTransaction.createdAt, bucketTransaction.id)
 	]);
 
-	return bucketFlows(new Map(openingRows.map((r) => [r.bucketId, BigInt(r.total)])), txns);
+	return bucketFlows(
+		new Map(openingRows.map((r) => [r.bucketId, BigInt(r.total)])),
+		txns.map((t) => ({
+			bucketId: t.bucketId,
+			amountMinor: t.amountMinor,
+			transfer: t.type === 'transfer'
+		}))
+	);
 }
