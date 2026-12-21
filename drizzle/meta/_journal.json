@@ -309,6 +309,13 @@
       "when": 1793110128098,
       "tag": "0043_bank_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797896088755,
+      "tag": "0044_end_sessions",
+      "breakpoints": true
     }
   ]
 }

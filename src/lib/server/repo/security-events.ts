@@ -6,6 +6,7 @@ import { securityEvent } from '$lib/db/schema';
 export type SecurityAction =
 	| 'auth.login'
 	| 'auth.logout'
+	| 'auth.logout_everywhere'
 	| 'session.device_mismatch'
 	| 'member.role_changed'
 	| 'member.status_changed'

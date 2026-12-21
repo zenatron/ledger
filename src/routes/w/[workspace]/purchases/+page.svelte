@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { blobUrl } from '$lib/blob-url';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import { scale, fade, slide } from 'svelte/transition';
@@ -694,7 +695,7 @@
 					showed a band of blank paper.
 				-->
 					<img
-						src="/w/{slug}/blobs/{p.thumbBlobId}"
+						src={blobUrl(slug, p.thumbBlobId)}
 						alt=""
 						class="h-10 w-10 rounded-[12px] object-cover object-top"
 						style="box-shadow: inset 0 0 0 0.5px var(--hairline); {p.isRefund

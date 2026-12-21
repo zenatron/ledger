@@ -69,6 +69,8 @@ export function describeEvent(e: LogEntry): string {
 			return `${who} signed in`;
 		case 'auth.logout':
 			return `${who} signed out`;
+		case 'auth.logout_everywhere':
+			return `${who} signed out on every device`;
 		case 'session.device_mismatch':
 			return `${who}’s session was used from a different device than it signed in on`;
 		case 'member.role_changed':
