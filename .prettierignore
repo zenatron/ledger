@@ -10,3 +10,9 @@ bun.lockb
 /drizzle/
 test-results
 playwright-report
+
+# iOS: build output, files Xcode writes, and the bundled statement reader
+/ios/build/
+/ios/Ledger.xcodeproj/
+*.xcassets/
+/ios/Ledger/Resources/statement-reader.js

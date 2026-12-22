@@ -10,6 +10,8 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
+	// iOS build output, and the statement reader bundled for the app.
+	{ ignores: ['ios/build/', 'ios/Ledger/Resources/statement-reader.js'] },
 	js.configs.recommended,
 	ts.configs.recommended,
 	svelte.configs.recommended,

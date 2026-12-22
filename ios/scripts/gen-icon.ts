@@ -19,6 +19,10 @@ function svg(bg: string, ink: string): string {
 }
 
 const dir = 'ios/Ledger/Resources/Assets.xcassets/AppIcon.appiconset';
-await sharp(Buffer.from(svg('#F7F3EA', '#281E16'))).png().toFile(`${dir}/icon-light.png`);
-await sharp(Buffer.from(svg('#15110C', '#E4A249'))).png().toFile(`${dir}/icon-dark.png`);
+await sharp(Buffer.from(svg('#F7F3EA', '#281E16')))
+	.png()
+	.toFile(`${dir}/icon-light.png`);
+await sharp(Buffer.from(svg('#15110C', '#E4A249')))
+	.png()
+	.toFile(`${dir}/icon-dark.png`);
 console.log('wrote icons');
