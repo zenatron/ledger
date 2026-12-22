@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Badge from '$lib/components/Badge.svelte';
 	import { submit } from '$lib/actions/submit';
+	import { requestConfirm } from '$lib/confirm-state.svelte';
 	import { page } from '$app/state';
 	import {
 		Bell,
@@ -28,6 +29,18 @@
 	// Imported at click time, the way DemoBanner does it: a static import would
 	// keep $lib/demo in the production bundle even though `{#if __DEMO__}`
 	// removes the call.
+	/** Posts to an endpoint, so the browser submits it once the answer is yes. */
+	async function signOutEverywhere(e: SubmitEvent) {
+		e.preventDefault();
+		const form = e.currentTarget as HTMLFormElement;
+		const ok = await requestConfirm({
+			title: 'Sign out on every device?',
+			body: 'This one too. You can sign back in with your passkey.',
+			confirmLabel: 'Sign out'
+		});
+		if (ok) form.submit();
+	}
+
 	async function demoSignOut() {
 		const { signOut } = await import('$lib/demo/session');
 		signOut();
@@ -419,6 +432,15 @@
 				</form>
 			{/if}
 		</div>
+	{/if}
+
+	{#if !__DEMO__}
+		<form method="POST" action="/auth/logout" class="text-center" onsubmit={signOutEverywhere}>
+			<input type="hidden" name="everywhere" value="1" />
+			<button class="btn btn-plain text-[14px]" style="color: var(--ink-3)">
+				Sign out on every device
+			</button>
+		</form>
 	{/if}
 
 	<!-- One block, so the page's `space-y-4` spaces the footer as a whole and the

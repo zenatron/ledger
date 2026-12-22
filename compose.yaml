@@ -106,6 +106,27 @@ services:
       timeout: 3s
       retries: 10
 
+  # The database every day, kept for two weeks, and a copy of every photo. See
+  # "Backup & restore" in the README. BACKUP_DIR should sit on a different disk,
+  # or be synced off the machine: a backup beside the original is lost with it.
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: root
+      PGPASSWORD: mysecretpassword
+      PGDATABASE: local
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - blobs:/data/blobs:ro
+      - ${BACKUP_DIR:-./backup}:/backup
+    entrypoint: ['bash', '/backup.sh']
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
   blobs:

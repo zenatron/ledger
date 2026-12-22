@@ -1,4 +1,6 @@
 import { expect, type Browser, type Page } from '@playwright/test';
+import postgres from 'postgres';
+import { E2E_DATABASE_URL } from '../playwright.config';
 
 export type Who = 'alice' | 'bob' | 'carol';
 
@@ -55,7 +57,7 @@ export async function createInvite(page: Page, slug: string): Promise<string> {
 
 export async function joinWorkspace(page: Page, code: string, slug: string): Promise<void> {
 	await page.goto('/welcome');
-	await page.getByPlaceholder('e.g. 7XK2M9QRTB').fill(code);
+	await page.getByPlaceholder('7XK2M9QRTB').fill(code);
 	await page.getByRole('button', { name: 'Join', exact: true }).click();
 	await page.waitForURL(new RegExp(`/w/${slug}$`));
 }
@@ -201,6 +203,8 @@ export async function enablePlaces(page: Page, slug: string): Promise<void> {
 		await page.goto(`/w/${slug}/settings/intelligence`);
 		const toggle = page.getByRole('switch', { name: 'Toggle places' });
 		await expect(toggle).toBeVisible({ timeout: 2000 });
+		// A tap before hydration does nothing, and every pass here reloads the page.
+		await waitForHydration(page);
 		if ((await toggle.getAttribute('aria-checked')) !== 'true') {
 			await toggle.click();
 			// Let the write land before the reload below cancels it.
@@ -304,4 +308,36 @@ export async function newPurchase(page: Page, slug: string, p: NewPurchase): Pro
 	}
 	await page.waitForURL(/\/purchases\/[0-9a-f-]+$/);
 	return page.url();
+}
+
+/**
+ * Pay the workspace's one allowance its first amount, now.
+ *
+ * An allowance fills on its schedule, at 09:00 on its day, and nobody can add to
+ * it by hand, so a browser can't make the money arrive. This does what the
+ * accrual sweep does to a due bucket: writes the accrual and moves the pointer
+ * on. The row lock and the check are for the real sweep, which runs in the same
+ * server and may have got there first.
+ */
+export async function payAllowance(slug: string): Promise<void> {
+	const sql = postgres(E2E_DATABASE_URL, { max: 1 });
+	try {
+		await sql.begin(async (tx) => {
+			const pots = await tx`
+				select b.id, b.amount_minor, b.currency
+				from bucket b join workspace w on w.id = b.workspace_id
+				where w.slug = ${slug} and b.is_allowance
+				for update of b`;
+			expect(pots).toHaveLength(1);
+			const [pot] = pots;
+			await tx`
+				insert into bucket_transaction (id, bucket_id, amount_minor, currency, type, created_at)
+				select gen_random_uuid(), ${pot.id}, ${pot.amount_minor}, ${pot.currency}, 'accrual', now()
+				where not exists (select 1 from bucket_transaction where bucket_id = ${pot.id})`;
+			await tx`
+				update bucket set next_accrual_at = now() + interval '7 days' where id = ${pot.id}`;
+		});
+	} finally {
+		await sql.end();
+	}
 }

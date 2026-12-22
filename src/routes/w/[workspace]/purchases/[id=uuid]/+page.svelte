@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { blobUrl } from '$lib/blob-url';
 	import { enhance } from '$app/forms';
 	import { submit } from '$lib/actions/submit';
 	import { decide } from '$lib/actions/decide';
@@ -415,7 +416,7 @@
 					scrim behind it, not from crushing the image.
 				-->
 				<img
-					src="/w/{slug}/blobs/{data.inheritedImage}"
+					src={blobUrl(slug, data.inheritedImage)}
 					alt=""
 					class="aspect-[4/3] w-full object-cover"
 					style="filter: grayscale(0.45) brightness(0.92)"
@@ -467,7 +468,7 @@
 				aria-label="View photo full screen"
 			>
 				<img
-					src="/w/{slug}/blobs/{img.blobId}"
+					src={blobUrl(slug, img.blobId)}
 					alt={p.itemName}
 					width={img.width}
 					height={img.height}
@@ -477,7 +478,7 @@
 				/>
 			</button>
 			<ImageViewer
-				src="/w/{slug}/blobs/{img.blobId}"
+				src={blobUrl(slug, img.blobId)}
 				alt={p.itemName}
 				meta={imgMeta}
 				bind:open={viewing}

@@ -1,6 +1,6 @@
 {
-  "id": "862863c1-d60f-441e-90cc-d5be475811c5",
-  "prevId": "8f26dfbf-86aa-4c69-867b-4eb05abce11d",
+  "id": "8f26dfbf-86aa-4c69-867b-4eb05abce11d",
+  "prevId": "71e04f6d-b7bc-4401-ae77-8e8713be9464",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -203,112 +203,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.apns_device": {
-      "name": "apns_device",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "api_token_id": {
-          "name": "api_token_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_member_id": {
-          "name": "workspace_member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_token": {
-          "name": "device_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "environment": {
-          "name": "environment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "apns_device_member_idx": {
-          "name": "apns_device_member_idx",
-          "columns": [
-            {
-              "expression": "workspace_member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "apns_device_api_token_id_api_token_id_fk": {
-          "name": "apns_device_api_token_id_api_token_id_fk",
-          "tableFrom": "apns_device",
-          "tableTo": "api_token",
-          "columnsFrom": [
-            "api_token_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "apns_device_workspace_member_id_workspace_member_id_fk": {
-          "name": "apns_device_workspace_member_id_workspace_member_id_fk",
-          "tableFrom": "apns_device",
-          "tableTo": "workspace_member",
-          "columnsFrom": [
-            "workspace_member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "apns_device_device_token_unique": {
-          "name": "apns_device_device_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "device_token"
           ]
         }
       },

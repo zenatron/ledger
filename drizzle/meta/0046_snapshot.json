@@ -1,6 +1,6 @@
 {
-  "id": "e5445b42-8945-4bf6-baef-00536fd4aec4",
-  "prevId": "862863c1-d60f-441e-90cc-d5be475811c5",
+  "id": "862863c1-d60f-441e-90cc-d5be475811c5",
+  "prevId": "8f26dfbf-86aa-4c69-867b-4eb05abce11d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4566,8 +4566,7 @@
       "values": [
         "accrual",
         "withdrawal",
-        "adjustment",
-        "transfer"
+        "adjustment"
       ]
     },
     "public.budget_period": {

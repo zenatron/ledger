@@ -15,7 +15,7 @@ working alongside it.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
   `project.yml` is the source; `Ledger.xcodeproj` is generated and not committed.
 - A Ledger server running a build that includes `/api/v1` and `/auth/app`
-  (this branch onward). Migration `0044_app_auth_code` runs on boot.
+  (1.0.0 onward). Its migrations run on boot.
 
 ## Run in the simulator
 

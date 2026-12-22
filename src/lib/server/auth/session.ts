@@ -3,12 +3,17 @@ import { eq, lte } from 'drizzle-orm';
 import type { Cookies } from '@sveltejs/kit';
 import { dev } from '$app/environment';
 import type { Db } from '$lib/db/types';
-import { session, user } from '$lib/db/schema';
+import { pushSubscription, session, user } from '$lib/db/schema';
 
 export const SESSION_COOKIE = 'sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Sliding renewal: extend when less than half the TTL remains. */
 const RENEW_BELOW_MS = SESSION_TTL_MS / 2;
+/**
+ * However often it is used, a session ends this long after signing in. Sliding
+ * renewal alone has no end, so a stolen cookie kept in use would work forever.
+ */
+const SESSION_MAX_MS = 90 * 24 * 60 * 60 * 1000;
 
 export type { UserRow as SessionUser } from '$lib/repo/users';
 type SessionUser = typeof user.$inferSelect;
@@ -73,7 +78,8 @@ export async function createSession(
  */
 export async function validateSession(
 	db: Db,
-	token: string
+	token: string,
+	{ renew = true, now = Date.now() }: { renew?: boolean; now?: number } = {}
 ): Promise<{ session: SessionRow; user: SessionUser; renewed: boolean } | null> {
 	const sessionId = hashSessionToken(token);
 	const rows = await db
@@ -84,13 +90,18 @@ export async function validateSession(
 		.limit(1);
 	const hit = rows[0];
 	if (!hit) return null;
-	const now = Date.now();
-	if (hit.session.expiresAt.getTime() <= now) {
+	const endsAt = hit.session.createdAt.getTime() + SESSION_MAX_MS;
+	if (Math.min(hit.session.expiresAt.getTime(), endsAt) <= now) {
 		await db.delete(session).where(eq(session.id, sessionId));
 		return null;
 	}
-	if (hit.session.expiresAt.getTime() - now < RENEW_BELOW_MS) {
-		hit.session.expiresAt = new Date(now + SESSION_TTL_MS);
+	const expiresAt = Math.min(now + SESSION_TTL_MS, endsAt);
+	if (
+		renew &&
+		hit.session.expiresAt.getTime() - now < RENEW_BELOW_MS &&
+		expiresAt > hit.session.expiresAt.getTime()
+	) {
+		hit.session.expiresAt = new Date(expiresAt);
 		await db
 			.update(session)
 			.set({ expiresAt: hit.session.expiresAt })
@@ -102,6 +113,21 @@ export async function validateSession(
 
 export async function destroySession(db: Db, sessionId: string): Promise<void> {
 	await db.delete(session).where(eq(session.id, sessionId));
+}
+
+/**
+ * Sign a person out on every device. Returns how many sessions ended. Their
+ * push subscriptions go too: a phone that was signed in as someone else keeps
+ * receiving that person's notifications until its subscription is gone. The
+ * devices still in use register again the next time they open the app.
+ */
+export async function destroyUserSessions(db: Db, userId: string): Promise<number> {
+	const removed = await db
+		.delete(session)
+		.where(eq(session.userId, userId))
+		.returning({ id: session.id });
+	await db.delete(pushSubscription).where(eq(pushSubscription.userId, userId));
+	return removed.length;
 }
 
 export async function setActiveWorkspace(

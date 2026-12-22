@@ -6,6 +6,7 @@
 .vscode
 .zcode
 
+backup
 build
 build-demo
 data
