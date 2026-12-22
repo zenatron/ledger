@@ -317,6 +317,10 @@ than your proxy. Compose publishes port 3000 on loopback only — the proxy is
 expected to run on the same host; if yours is on another machine, publish on
 `0.0.0.0` in `compose.yaml` and make sure nothing else can reach the port.
 
+Turn off response caching for this host. In Nginx Proxy Manager that is **Cache
+Assets** on the proxy host, and in Cloudflare it is any "cache everything" rule.
+The app marks every private response as private, and some caches ignore that.
+
 ### Upgrading
 
 ```sh
@@ -516,17 +520,32 @@ full environment contract. Beyond that:
 
 ## Backup & restore
 
-```sh
-# 1. Database first
-docker compose exec db pg_dump -U root -Fc local > backup/budget-$(date +%F).dump
-# 2. Then blobs (append-only, so dumping after the DB never strands a reference)
-docker run --rm -v budget-app_blobs:/data/blobs -v "$PWD/backup:/backup" \
-  alpine tar czf /backup/blobs-$(date +%F).tgz -C /data blobs
+The `backup` service in `compose.yaml` saves the database every day and keeps two
+weeks of copies. It also keeps one copy of every photo. Both go to `./backup`.
 
-# Restore (reverse order is fine; blobs are content-addressed)
-docker compose exec -T db pg_restore -U root -d local --clean < backup/budget-YYYY-MM-DD.dump
-docker run --rm -v budget-app_blobs:/data/blobs -v "$PWD/backup:/backup" \
-  alpine tar xzf /backup/blobs-YYYY-MM-DD.tgz -C /data
+Set `BACKUP_DIR` in `.env` to a folder on another disk, or sync `./backup` off the
+machine. A backup beside the original is lost with it. `BACKUP_KEEP_DAYS` changes
+how long database copies are kept.
+
+Keep a copy of `.env` as well. If you set `SECRETS_KEY`, saved bank and AI
+credentials can't be read without it.
+
+```sh
+# Make one now
+docker compose exec backup bash /backup.sh once
+
+# Check it is working
+docker compose logs backup
+```
+
+To restore, stop the app, load a database copy, then put the photos back:
+
+```sh
+docker compose stop app
+docker compose exec -T db pg_restore -U root -d local --clean --if-exists < backup/ledger-YYYY-MM-DD.dump
+docker compose run --rm --no-deps -u root -v "$PWD/backup/photos:/restore:ro" --entrypoint sh app \
+  -c 'cp -R /restore/. /data/blobs/ && chown -R bun:bun /data/blobs'
+docker compose start app
 ```
 
 ## Architecture

@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { clearSessionCookie, destroySession } from '$lib/server/auth/session';
+import { clearSessionCookie, destroySession, destroyUserSessions } from '$lib/server/auth/session';
 import { getDb } from '$lib/server/db';
 import { getEnv } from '$lib/server/env';
 import { audit } from '$lib/server/audit';
@@ -15,8 +15,19 @@ export const POST: RequestHandler = async (event) => {
 		error(403, 'Cross-origin logout rejected');
 	}
 	if (locals.session) {
-		await audit(event, { action: 'auth.logout', workspaceId: null });
-		await destroySession(getDb(), locals.session.id);
+		// The Settings page's "Sign out everywhere" posts here with this field.
+		const everywhere = (await request.formData().catch(() => null))?.has('everywhere');
+		if (everywhere) {
+			const count = await destroyUserSessions(getDb(), locals.session.userId);
+			await audit(event, {
+				action: 'auth.logout_everywhere',
+				workspaceId: null,
+				detail: { count }
+			});
+		} else {
+			await audit(event, { action: 'auth.logout', workspaceId: null });
+			await destroySession(getDb(), locals.session.id);
+		}
 	}
 	clearSessionCookie(cookies);
 	// The browser's HTTP cache holds receipt photos (served private, immutable)

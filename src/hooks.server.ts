@@ -19,6 +19,7 @@ import {
 } from '$lib/server/auth/session';
 import { findWorkspaceForMember } from '$lib/repo/workspaces';
 import { rateLimitOk } from '$lib/server/rate-limit';
+import { cacheControlFor, mayWriteSessionCookie } from '$lib/server/shared-cache';
 import { audit } from '$lib/server/audit';
 import { unsealDuePurchases } from '$lib/application/unseal-due';
 import { releaseDueHolds } from '$lib/application/release-holds';
@@ -188,9 +189,6 @@ export const init: ServerInit = async () => {
 };
 
 const WORKSPACE_PATH = /^\/w\/([^/]+)(?:\/|$)/;
-/** A last path segment with an extension (`icon.png`, `export.csv`) — the shape
- *  extension-keyed proxy caches store without regard to cookies. */
-const FILE_LIKE_PATH = /\.[A-Za-z0-9]+$/;
 /** Session+device pairs already logged as mismatched, so a hijacked session
  *  writes one row rather than one per request. Per process, bounded. */
 const mismatchSeen = new Set<string>();
@@ -237,7 +235,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// Shape-check before the lookup: ids are base64url from randomBytes(32),
 		// so anything else is junk and shouldn't cost a database round trip.
 		const wellFormed = sid.length <= 128 && /^[A-Za-z0-9_-]+$/.test(sid);
-		const hit = wellFormed ? await validateSession(getDb(), sid) : null;
 		// The session cookie is written as rarely as possible, and never on a URL
 		// that looks like a file. A shared cache in front of the app (Nginx Proxy
 		// Manager's "Cache Assets" is the one that bit us) stores .png/.js/.ico
@@ -245,13 +242,16 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// iOS asks for /apple-touch-icon.png on its own, so a signed-in 404 there
 		// handed one person's sid to the next phone, and a cleared one logged
 		// every phone out. Ordinary requests carry no Set-Cookie at all now.
-		const cookieSafe = !FILE_LIKE_PATH.test(event.url.pathname);
+		const cookieSafe = mayWriteSessionCookie(event);
+		// Renewed only where the cookie can follow: moving the row's expiry on a
+		// request that can't write one would leave the browser's copy behind.
+		const hit = wellFormed ? await validateSession(getDb(), sid, { renew: cookieSafe }) : null;
 		if (hit) {
 			event.locals.user = hit.user;
 			event.locals.session = hit.session;
 			// Keep the cookie's expiry in step with sliding renewal — only when it
 			// actually moved, which is at most once per half-TTL.
-			if (hit.renewed && cookieSafe) {
+			if (hit.renewed) {
 				// The cookie keeps the token; the row id is only its hash.
 				setSessionCookie(event.cookies, sid, hit.session.expiresAt);
 			}
@@ -331,6 +331,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	const response = await resolve(event);
+	const cacheControl = cacheControlFor(response.headers);
+	if (cacheControl) {
+		try {
+			response.headers.set('Cache-Control', cacheControl);
+		} catch {
+			// Immutable headers, from a fetch() passed through; see below.
+		}
+	}
 	for (const [name, value] of SECURITY_HEADERS) {
 		if (response.headers.has(name)) continue;
 		try {

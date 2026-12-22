@@ -18,6 +18,10 @@ export default defineConfig({
 		// tests — they read the source tree instead of importing from it. They run
 		// here because `npm test` is what actually gets run in this project.
 		include: ['src/lib/**/*.test.ts', 'scripts/**/*.test.ts'],
-		environment: 'node'
+		environment: 'node',
+		// A database test starts Postgres in-process and runs every migration. The
+		// first in a file also loads the engine, which takes 3 to 5 seconds on a CI
+		// runner, so the default limit of 5 failed whichever one drew a slow turn.
+		testTimeout: 20_000
 	}
 });

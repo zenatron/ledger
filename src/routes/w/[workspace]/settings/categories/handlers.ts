@@ -16,6 +16,11 @@ const UpdateSchema = v.object({
 	icon: v.optional(v.pipe(v.string(), v.trim()))
 });
 
+/** This category, in this workspace. The id comes from the browser, so on its own
+ *  it could name a category that belongs to somebody else's. */
+const own = (ctx: WorkspaceContext, id: string) =>
+	and(eq(category.id, id), eq(category.workspaceId, ctx.workspace.id));
+
 export async function load(ctx: WorkspaceContext, { params }: LoadEvent) {
 	void params.workspace;
 	const db = ctx.db;
@@ -81,14 +86,14 @@ export const actions = {
 		const { id, name, icon } = parsed.output;
 		const db = ctx.db;
 
-		const [row] = await db.select().from(category).where(eq(category.id, id)).limit(1);
+		const [row] = await db.select().from(category).where(own(ctx, id)).limit(1);
 		if (!row) return fail(404, { error: 'Category not found.' });
 		if (row.isBuiltIn) return fail(403, { error: 'Built-in categories cannot be renamed.' });
 
 		if (icon !== undefined) {
-			await db.update(category).set({ name, icon }).where(eq(category.id, id));
+			await db.update(category).set({ name, icon }).where(own(ctx, id));
 		} else {
-			await db.update(category).set({ name }).where(eq(category.id, id));
+			await db.update(category).set({ name }).where(own(ctx, id));
 		}
 		return { ok: true };
 	},
@@ -100,7 +105,7 @@ export const actions = {
 		if (!id) return fail(400, { error: 'Missing category id.' });
 
 		const db = ctx.db;
-		const [row] = await db.select().from(category).where(eq(category.id, id)).limit(1);
+		const [row] = await db.select().from(category).where(own(ctx, id)).limit(1);
 		if (!row) return fail(404, { error: 'Category not found.' });
 		if (row.isBuiltIn) return fail(403, { error: 'Built-in categories cannot be removed.' });
 
@@ -110,9 +115,9 @@ export const actions = {
 			.where(eq(purchase.categoryId, id));
 
 		if (Number(used?.n ?? 0) > 0) {
-			await db.update(category).set({ isArchived: true }).where(eq(category.id, id));
+			await db.update(category).set({ isArchived: true }).where(own(ctx, id));
 		} else {
-			await db.delete(category).where(eq(category.id, id));
+			await db.delete(category).where(own(ctx, id));
 		}
 		return { ok: true };
 	}

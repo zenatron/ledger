@@ -1,5 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
+// Overridable so the suite can run while another project's postgres owns 5432
+// (start one on another port and point this at it).
+export const E2E_DATABASE_URL =
+	process.env.E2E_DATABASE_URL ?? 'postgres://root:mysecretpassword@localhost:5432/local';
+
 /**
  * E2E for the security-critical flows: approval, sealing, and places — a
  * location is the most sensitive thing this app stores, so the seal has to hold
@@ -45,10 +50,7 @@ export default defineConfig({
 				// switches to became the same person and the multi-user flows these
 				// tests exist to cover silently collapsed.
 				DEV_MODE: 'false',
-				// Overridable so the suite can run while another project's postgres
-				// owns 5432 (start one on another port and point this at it).
-				DATABASE_URL:
-					process.env.E2E_DATABASE_URL ?? 'postgres://root:mysecretpassword@localhost:5432/local',
+				DATABASE_URL: E2E_DATABASE_URL,
 				POCKET_ID_ISSUER: 'http://localhost:9443',
 				POCKET_ID_CLIENT_ID: 'budget-e2e',
 				POCKET_ID_CLIENT_SECRET: 'e2e-secret',

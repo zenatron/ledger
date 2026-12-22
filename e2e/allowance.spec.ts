@@ -5,6 +5,7 @@ import {
 	joinWorkspace,
 	loginAs,
 	newPurchase,
+	payAllowance,
 	waitForHydration
 } from './helpers';
 
@@ -55,23 +56,19 @@ test('allowance: set one up, spend under the cap, then ask to go over', async ({
 		alice.locator('select[name="bucketId"] option', { hasText: 'allowance' })
 	).toHaveCount(0);
 
-	// Bob tops his own pot up, which he is allowed to do: it is his bucket. It is
-	// the workspace's only bucket, so the row's controls are unambiguous.
+	// Bob can take money out of his allowance and is offered no way to add any.
 	await bob.goto(`/w/${slug}/buckets`);
 	await waitForHydration(bob);
-	const adjustAmount = bob.getByPlaceholder('50.00');
 	await expect(async () => {
-		if (!(await adjustAmount.isVisible())) {
+		if (!(await bob.getByLabel('Amount to move').isVisible())) {
 			await bob.getByRole('button', { name: 'Adjust' }).click();
 		}
-		await expect(adjustAmount).toBeVisible({ timeout: 1000 });
+		await expect(bob.getByLabel('Amount to move')).toBeVisible({ timeout: 1000 });
 	}).toPass({ timeout: 15_000 });
-	await adjustAmount.fill('40.00');
-	await bob.locator('select[name="type"]').selectOption('adjustment');
-	await bob.getByRole('button', { name: 'Save', exact: true }).click();
-	// The form closes itself on success. Waiting for that is what keeps the
-	// navigation below from aborting the post that is still in flight.
-	await expect(adjustAmount).toBeHidden({ timeout: 30_000 });
+	await expect(bob.getByText('Take money out')).toBeVisible();
+	await expect(bob.getByText('Add money')).toHaveCount(0);
+
+	await payAllowance(slug);
 	// Asserted on the picker rather than on the page: the row also prints $40.00
 	// as the weekly accrual, so a balance that never landed would still pass.
 	await bob.goto(`/w/${slug}/purchases/new`);
