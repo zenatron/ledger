@@ -250,11 +250,27 @@ to deliver.
 Added to a home screen the app runs in its own window, respects the safe area
 and works offline. The install prompt asks once and remembers the answer. On
 iPhone, where installation is manual, the Add to Home Screen steps are spelled
-out.
+out. There is also a [native app](#ledger-for-ios).
 
 </td>
 </tr>
 </table>
+
+### Ledger for iOS
+
+A native SwiftUI app for iPhone, in [`ios/`](ios/README.md). It is a client of
+your own server, so your history is there as soon as you sign in and the web app
+keeps working alongside it. It covers the same ground as the web, and adds:
+
+- **Approve from a notification.** Requests arrive over APNs with Approve and
+  Deny buttons. Both need the phone unlocked first.
+- **Safe to Spend widgets** for the home and lock screens, with optional Face ID
+  before the figure is shown.
+- **Offline reading.** The app keeps what you last saw, encrypted while the phone
+  is locked and wiped when you sign out.
+- **MapKit** for the spending map, and statement PDFs read on the phone.
+
+You build it yourself with Xcode; see [Building the iOS app](#building-the-ios-app).
 
 ### And the rest
 
@@ -306,8 +322,8 @@ That starts the app on port 3000 and a Postgres 17 container beside it.
 Migrations run automatically on boot. Open `PUBLIC_ORIGIN`, sign in, and create
 a workspace; the account that creates it becomes its owner.
 
-Everything else is optional and off until configured: Web Push, ntfy, basemap
-tiles, address search, barcode lookup and the AI assist. `.env.example`
+Everything else is optional and off until configured: Web Push, iPhone push
+(APNs), ntfy, basemap tiles, address search, barcode lookup and the AI assist. `.env.example`
 documents each one and the app works without all of them.
 
 To put it behind a reverse proxy, forward to port 3000 and make sure
@@ -448,6 +464,23 @@ The fake IdP auto-approves logins. Switch identities with
 - `bun run lint` / `bun run format`
 - `bun run db:generate` - create a migration after editing `src/lib/server/db/schema.ts`
 
+### Building the iOS app
+
+You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+The app runs on iOS 26 and later.
+
+```sh
+brew install xcodegen
+cd ios && xcodegen && open Ledger.xcodeproj
+```
+
+Run it in a simulator and enter your server's address when it asks. For a local
+server, start the web app with `DEV_MODE=true` and use `http://localhost:5173`.
+The server has to be a build that includes `/api/v1`.
+
+[ios/README.md](ios/README.md) covers push notification keys, signing,
+TestFlight and the UI tests.
+
 ### Screenshots
 
 The images in this file and in the install sheet are committed output. They get
@@ -551,16 +584,20 @@ src/lib/repo/          repositories over `Db` (every purchase read takes
 src/lib/demo/          the demo build's driven adapters: PGlite, in-memory
                        blobs, a null notifier, and the browser's context
 src/lib/infra/         system clock, UUIDv7, filesystem blob store, image pipeline,
-                       notifiers (web push, ntfy, composite), in-process SSE bus,
-                       geocoding adapters
+                       notifiers (web push, APNs, ntfy, composite), in-process
+                       SSE bus, geocoding adapters
 src/lib/actions/       Svelte actions - money input masking, use:submit, use:dismiss
 src/lib/server/        things that genuinely need a server: env validation, the
                        postgres-js client, migrations, auth (OIDC, sessions),
-                       rate limiting, basemap tile cache, MCP
+                       rate limiting, basemap tile cache, MCP, and the helpers
+                       behind the JSON API
 src/routes/            thin routes; authorization resolved once in hooks.server.ts.
                        Converted routes keep their logic in a neutral handlers.ts
                        taking an AppContext, with +page.server.ts a few lines of
                        binding - the same handlers the demo build runs
+src/routes/api/v1/     the JSON API the iOS app uses: thin adapters over the same
+                       use cases and page handlers as the web
+ios/                   the SwiftUI app, its widget and UI tests (XcodeGen project)
 ```
 
 The periodic sweep lives in `hooks.server.ts`: unseal due purchases, materialize
