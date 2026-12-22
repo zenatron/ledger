@@ -35,6 +35,12 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       NTFY_SERVER_URL: ${NTFY_SERVER_URL:-}
       NTFY_DEFAULT_TOKEN: ${NTFY_DEFAULT_TOKEN:-}
+      # Push to Ledger for iOS. The key's contents go in .env on one line, with
+      # \n for its line breaks; a path would need the file mounted here too.
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_KEY: ${APNS_KEY:-}
+      APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-sh.pvi.ledger}
       SECRETS_KEY: ${SECRETS_KEY:-}
       SIMPLEFIN_ALLOWED_HOSTS: ${SIMPLEFIN_ALLOWED_HOSTS:-}
       BANK_SYNC_INTERVAL_HOURS: ${BANK_SYNC_INTERVAL_HOURS:-6}
