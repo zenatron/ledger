@@ -63,6 +63,7 @@
 		});
 	}
 	function scopeLabel(s: string) {
+		if (s === 'admin') return 'Manage settings (Ledger app)';
 		return SCOPES.find((x) => x.id === s)?.label ?? s;
 	}
 </script>

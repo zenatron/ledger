@@ -12,6 +12,7 @@ node_modules
 # Blob image data and basemap tiles
 /data/blobs
 /data/tiles
+/data/blobs-ios-dev
 
 # Daily backups (compose.yaml)
 /backup

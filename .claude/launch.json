@@ -1,0 +1,23 @@
+{
+	"version": "0.0.1",
+	"configurations": [
+		{
+			"name": "ledger-dev-ios",
+			"runtimeExecutable": "env",
+			"runtimeArgs": [
+				"DATABASE_URL=postgres://root:devpass@127.0.0.1:5544/local",
+				"DEV_MODE=true",
+				"PUBLIC_ORIGIN=http://localhost:5173",
+				"BLOB_DIR=./data/blobs-ios-dev",
+				"TILE_CACHE_DIR=./data/tiles",
+				"bunx",
+				"vite",
+				"dev",
+				"--port",
+				"5173",
+				"--strictPort"
+			],
+			"port": 5173
+		}
+	]
+}

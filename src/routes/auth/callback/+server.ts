@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { APP_RESUME_COOKIE, isAppResumePath } from '$lib/server/auth/app-resume';
 import { finishLogin } from '$lib/server/auth/oidc';
 import {
 	SESSION_COOKIE,
@@ -139,5 +140,9 @@ export const GET: RequestHandler = async (event) => {
 		},
 		detail: { oidcSubject: identity.subject }
 	});
-	redirect(303, '/');
+	// A sign-in started by the native app's hand-off page goes back there. Only
+	// that one path is honoured, so this can never become an open redirect.
+	const resume = cookies.get(APP_RESUME_COOKIE);
+	if (resume) cookies.delete(APP_RESUME_COOKIE, { path: '/' });
+	redirect(303, resume && isAppResumePath(resume) ? resume : '/');
 };

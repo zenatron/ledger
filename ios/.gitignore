@@ -1,0 +1,6 @@
+Ledger.xcodeproj/
+Config/Local.xcconfig
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/

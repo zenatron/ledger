@@ -1,0 +1,140 @@
+# Generate Ledger.xcodeproj with:  cd ios && xcodegen
+# The .xcodeproj is build output and is not committed; this file is the source.
+name: Ledger
+options:
+  bundleIdPrefix: sh.pvi
+  deploymentTarget:
+    iOS: '26.0'
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: '1'
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Ledger:
+    type: application
+    platform: iOS
+    sources:
+      - path: Ledger
+    dependencies:
+      - target: LedgerWidget
+    info:
+      path: Ledger/Info.plist
+      properties:
+        CFBundleDisplayName: Ledger
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UIAppFonts:
+          - HankenGrotesk-Variable.ttf
+          - AtkinsonHyperlegible-Regular.ttf
+          - AtkinsonHyperlegible-Bold.ttf
+        UILaunchScreen:
+          UIColorName: Paper
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # A self-hosted server on the home network may be plain http.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Ledger connects to your own Ledger server.
+        NSFaceIDUsageDescription: Ledger can ask for Face ID before showing what's safe to spend.
+        NSCameraUsageDescription: Take a photo of a receipt or of what you bought.
+        NSLocationWhenInUseUsageDescription: Pin where a purchase was made, rounded to about 100 metres, only when you ask.
+        # Shared with the Safe to Spend widget (see Shared/WidgetBridge.swift).
+        LedgerAppGroup: group.$(LEDGER_BUNDLE_ID)
+        LedgerKeychainGroup: $(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: sh.pvi.ledger.new
+            UIApplicationShortcutItemTitle: New purchase
+            UIApplicationShortcutItemIconSymbolName: plus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LEDGER_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: '1'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Ledger/Ledger.entitlements
+  LedgerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LedgerWidget
+      # The palette and type are the app's own, not a copy: one look.
+      - path: Ledger/Design/Palette.swift
+      - path: Ledger/Design/Typography.swift
+      - path: Ledger/Shared/WidgetBridge.swift
+      - path: Ledger/Networking/Keychain.swift
+      - path: Ledger/Resources/Fonts
+        buildPhase: resources
+    info:
+      path: LedgerWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Ledger
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts:
+          - HankenGrotesk-Variable.ttf
+          - AtkinsonHyperlegible-Regular.ttf
+          - AtkinsonHyperlegible-Bold.ttf
+        LedgerAppGroup: group.$(LEDGER_BUNDLE_ID)
+        LedgerKeychainGroup: $(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: LedgerWidget/LedgerWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(LEDGER_BUNDLE_ID)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(LEDGER_BUNDLE_ID).shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LEDGER_BUNDLE_ID).widget
+        TARGETED_DEVICE_FAMILY: '1'
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+  LedgerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: LedgerUITests
+    dependencies:
+      - target: Ledger
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.pvi.ledger.uitests
+        # XCTest's overrides are nonisolated; UI tests run on the main thread anyway.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        SWIFT_VERSION: '5.0'
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: '1'
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Ledger:
+    build:
+      targets:
+        Ledger: all
+        LedgerUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - LedgerUITests
+    archive:
+      config: Release

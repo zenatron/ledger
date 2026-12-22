@@ -1,10 +1,9 @@
 import type { WorkspaceContext } from '$lib/ports/context';
 import type { LoadEvent } from '$lib/ports/handlers';
-import { and, eq } from 'drizzle-orm';
 import { toDiscretionMode } from '$lib/domain/visibility/discretion';
-import { purchase } from '$lib/db/schema';
 import { listLedger } from '$lib/repo/ledger';
-import { decisionQueueIds, listPurchases } from '$lib/repo/purchases';
+import type { PurchaseListItem } from '$lib/repo/purchases';
+import { ledgerSections } from '$lib/repo/ledger-sections';
 import { safeToSpend, forecastMonths } from '$lib/repo/forecast';
 import { toLedgerView } from '$lib/ledger-view';
 import { listCategories, listMembers } from '$lib/repo/workspaces';
@@ -87,78 +86,35 @@ export async function load(ctx: WorkspaceContext, { url, params }: LoadEvent) {
 	 * months old (a backfilled bill), so they'd otherwise sort into a later page
 	 * and be exactly the thing this section exists to stop getting lost.
 	 */
-	const awaiting = (async () => {
-		const awaitingIds = await db
-			.select({ id: purchase.id })
-			.from(purchase)
-			.where(
-				and(
-					eq(purchase.workspaceId, ws.id),
-					eq(purchase.state, 'approved'),
-					eq(purchase.memberId, ctx.member.id)
-				)
-			);
-		if (awaitingIds.length === 0) return [];
-		return (
-			(await listPurchases(db, scope, now, { ids: awaitingIds.map((r) => r.id) }))
-				.map((pp) => toLedgerView({ kind: 'purchase' as const, ...pp }, viewCtx))
-				// Oldest first: clear the backlog in the order it built up.
-				.sort((a, b) => a.at.localeCompare(b.at))
-		);
-	})();
+	// The to-do sections, each served whole — see repo/ledger-sections.ts.
+	const sections = ledgerSections(db, scope, now);
+	const view = (rows: PurchaseListItem[]) =>
+		rows.map((pp) => toLedgerView({ kind: 'purchase' as const, ...pp }, viewCtx));
+	// Oldest first: clear the backlog, and answer the longest wait, first.
+	const oldestFirst = (a: { at: string }, b: { at: string }) => a.at.localeCompare(b.at);
+
+	// Your own approved-but-unconfirmed purchases — the "confirm what you paid" to-do.
+	const awaiting = sections.then((s) => view(s.toConfirm).sort(oldestFirst));
 
 	/*
-	 * The two sides of a pending request, each served whole.
-	 *
-	 * They used to be one "Awaiting a decision" section read off the paged feed,
-	 * which mixed the requests *you* have to answer with your own requests
-	 * waiting on someone else — two different jobs, one of them yours — and a
-	 * request older than the first page never appeared in it at all.
+	 * The two sides of a pending request. They used to be one "Awaiting a
+	 * decision" section read off the paged feed, which mixed the requests *you*
+	 * have to answer with your own requests waiting on someone else — two
+	 * different jobs, one of them yours.
 	 */
-	const queues = (async () => {
-		const [decideIds, waitingIds] = await Promise.all([
-			decisionQueueIds(db, scope, now),
-			db
-				.select({ id: purchase.id })
-				.from(purchase)
-				.where(
-					and(
-						eq(purchase.workspaceId, ws.id),
-						eq(purchase.state, 'pending_approval'),
-						eq(purchase.memberId, ctx.member.id)
-					)
-				)
-				.then((rows) => rows.map((r) => r.id))
-		]);
-		const hydrate = async (ids: string[]) =>
-			ids.length === 0
-				? []
-				: (await listPurchases(db, scope, now, { ids }))
-						.map((pp) => toLedgerView({ kind: 'purchase' as const, ...pp }, viewCtx))
-						// Oldest first: the longest wait is the one to answer first.
-						.sort((a, b) => a.at.localeCompare(b.at));
-		const [decide, waiting] = await Promise.all([hydrate(decideIds), hydrate(waitingIds)]);
-		return { decide, waiting };
-	})();
+	const queues = sections.then((s) => ({
+		decide: view(s.toDecide).sort(oldestFirst),
+		waiting: view(s.yourRequests).sort(oldestFirst)
+	}));
 
-	// "Sleep on it": everything paused in the workspace, its own to-do.
-	const sleeping = (async () => {
-		const sleepingIds = await db
-			.select({ id: purchase.id })
-			.from(purchase)
-			.where(and(eq(purchase.workspaceId, ws.id), eq(purchase.state, 'held')));
-		if (sleepingIds.length === 0) return [];
-		return (
-			(await listPurchases(db, scope, now, { ids: sleepingIds.map((r) => r.id) }))
-				.map((pp) => toLedgerView({ kind: 'purchase' as const, ...pp }, viewCtx))
-				// Soonest to wake first — the ones nearest a decision lead.
-				.sort((a, b) => {
-					const ax = a.kind === 'purchase' ? (a.heldUntil ?? '') : '';
-					const bx = b.kind === 'purchase' ? (b.heldUntil ?? '') : '';
-					return ax.localeCompare(bx);
-				})
-		);
-	})();
+	// "Sleep on it": everything paused in the workspace. Soonest to wake first.
+	const sleeping = sections.then((s) =>
+		view(s.sleeping).sort((a, b) => {
+			const ax = a.kind === 'purchase' ? (a.heldUntil ?? '') : '';
+			const bx = b.kind === 'purchase' ? (b.heldUntil ?? '') : '';
+			return ax.localeCompare(bx);
+		})
+	);
 
 	return {
 		feed,

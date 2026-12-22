@@ -168,6 +168,25 @@ describe('bucketFlows', () => {
 	});
 });
 
+describe('transfers between buckets', () => {
+	it('move balances without counting as set aside or released', () => {
+		const f = bucketFlows(new Map([['a', 5_000n]]), [
+			{ bucketId: 'a', amountMinor: -5_000n, transfer: true },
+			{ bucketId: 'b', amountMinor: 5_000n, transfer: true }
+		]);
+		expect(f).toEqual({ setAsideMinor: 0n, releasedMinor: 0n, overdraftMinor: 0n });
+	});
+
+	it('fund a later charge in the bucket they arrived in', () => {
+		const f = bucketFlows(new Map([['a', 5_000n]]), [
+			{ bucketId: 'a', amountMinor: -5_000n, transfer: true },
+			{ bucketId: 'b', amountMinor: 5_000n, transfer: true },
+			{ bucketId: 'b', amountMinor: -3_000n }
+		]);
+		expect(f).toEqual({ setAsideMinor: 0n, releasedMinor: 3_000n, overdraftMinor: 0n });
+	});
+});
+
 describe('overdraftBy', () => {
 	it('is zero when the balance covers the charge', () => {
 		expect(overdraftBy(10_000n, 10_000n)).toBe(0n);

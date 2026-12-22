@@ -39,6 +39,12 @@ export interface BucketTxn {
 	bucketId: string;
 	/** Positive moves money in, negative takes it out. */
 	amountMinor: bigint;
+	/**
+	 * One leg of a move between buckets. It shifts balances (so later charges
+	 * read the right "was it there?") but is neither set aside nor released:
+	 * no money entered or left the household's buckets.
+	 */
+	transfer?: boolean;
 }
 
 export interface BucketFlows {
@@ -88,6 +94,10 @@ export function bucketFlows(
 
 	for (const t of txns) {
 		const balance = balances.get(t.bucketId) ?? 0n;
+		if (t.transfer) {
+			balances.set(t.bucketId, balance + t.amountMinor);
+			continue;
+		}
 		if (t.amountMinor >= 0n) {
 			setAsideMinor += t.amountMinor;
 

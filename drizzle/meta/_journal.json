@@ -316,6 +316,27 @@
       "when": 1797896088755,
       "tag": "0044_end_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797896148755,
+      "tag": "0045_app_auth_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797896208755,
+      "tag": "0046_apns_device",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797896268755,
+      "tag": "0047_bucket_transfer",
+      "breakpoints": true
     }
   ]
 }

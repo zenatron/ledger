@@ -44,7 +44,14 @@ export const bucketStatus = pgEnum('bucket_status', ['active', 'paused', 'archiv
 // self-hosted endpoint (Ollama etc.), so nothing leaves the box. 'external'
 // allows a third-party API for those who don't mind the privacy trade.
 export const aiMode = pgEnum('workspace_ai_mode', ['off', 'local', 'external']);
-export const bucketTxnType = pgEnum('bucket_txn_type', ['accrual', 'withdrawal', 'adjustment']);
+export const bucketTxnType = pgEnum('bucket_txn_type', [
+	'accrual',
+	'withdrawal',
+	'adjustment',
+	// Money moved between two buckets (archiving one into another): it changes
+	// balances but was never set aside or spent, so period flows skip it.
+	'transfer'
+]);
 // 'sync' is a rolling per-account, per-month import filled by a bank feed.
 export const statementImportFormat = pgEnum('statement_import_format', ['csv', 'pdf', 'sync']);
 /** A card or account statements arrive for. See the `account` table. */
@@ -966,6 +973,32 @@ export const pushSubscription = pgTable('push_subscription', {
 	failureCount: integer('failure_count').notNull().default(0)
 });
 
+/*
+ * An iPhone running Ledger for iOS, reachable over APNs. Tied to the API token
+ * the app signed in with, so it receives only that member's notifications —
+ * a phone signed in to one workspace never hears about another — and stops
+ * the moment the token is revoked or the app signs out.
+ */
+export const apnsDevice = pgTable(
+	'apns_device',
+	{
+		id: uuid('id').primaryKey(),
+		apiTokenId: uuid('api_token_id')
+			.notNull()
+			.references(() => apiToken.id, { onDelete: 'cascade' }),
+		workspaceMemberId: uuid('workspace_member_id')
+			.notNull()
+			.references(() => workspaceMember.id, { onDelete: 'cascade' }),
+		/** Hex device token from the app. Unique: a reinstall re-registers it. */
+		deviceToken: text('device_token').notNull().unique(),
+		/** 'sandbox' for development builds, 'production' for TestFlight/App Store. */
+		environment: text('environment').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+		lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull()
+	},
+	(t) => [index('apns_device_member_idx').on(t.workspaceMemberId)]
+);
+
 export const ntfyTarget = pgTable('ntfy_target', {
 	id: uuid('id').primaryKey(),
 	userId: uuid('user_id')
@@ -1017,6 +1050,33 @@ export const apiToken = pgTable(
 		revokedAt: timestamp('revoked_at', { withTimezone: true })
 	},
 	(t) => [index('api_token_member_idx').on(t.workspaceMemberId)]
+);
+
+/*
+ * One-time hand-off from a signed-in browser to the native app. The person
+ * approves "Sign in Ledger for iPhone" on /auth/app, which writes one of these
+ * and redirects to the app's URL scheme with the code. The app then trades the
+ * code for an API token at /api/v1/auth/token, proving with its PKCE verifier
+ * that it is the same app that started the flow — a custom URL scheme can be
+ * claimed by any app, so the code alone must never be enough.
+ *
+ * Single use, two minutes. Only the code's hash is stored.
+ */
+export const appAuthCode = pgTable(
+	'app_auth_code',
+	{
+		codeHash: text('code_hash').primaryKey(),
+		workspaceMemberId: uuid('workspace_member_id')
+			.notNull()
+			.references(() => workspaceMember.id, { onDelete: 'cascade' }),
+		/** base64url(SHA-256(verifier)), from the app. */
+		codeChallenge: text('code_challenge').notNull(),
+		deviceName: text('device_name').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		usedAt: timestamp('used_at', { withTimezone: true })
+	},
+	(t) => [index('app_auth_code_expires_idx').on(t.expiresAt)]
 );
 
 // id is a high-entropy random token (not uuidv7 — session ids must be unguessable).

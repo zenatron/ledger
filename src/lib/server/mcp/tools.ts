@@ -51,6 +51,7 @@ import {
 	pauseBucket,
 	resumeBucket,
 	archiveBucket,
+	restoreBucket,
 	addTransaction,
 	bucketBalance,
 	loadOwnBucket,
@@ -997,14 +998,23 @@ export const TOOLS: McpTool[] = [
 	},
 	{
 		name: 'list_buckets',
-		description: 'List savings/allocation buckets with their current balances.',
+		description:
+			'List savings/allocation buckets with their current balances. Pass archived: true for the archived ones (see restore_bucket).',
 		scope: 'read',
-		inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-		async handler(ctx) {
-			const buckets = await listBuckets(ctx.db, ctx.authed.workspace.id, {
-				viewerId: ctx.authed.member.id,
-				now: ctx.now
-			});
+		inputSchema: {
+			type: 'object',
+			properties: {
+				archived: { type: 'boolean', description: 'List archived buckets instead of live ones' }
+			},
+			additionalProperties: false
+		},
+		async handler(ctx, args) {
+			const buckets = await listBuckets(
+				ctx.db,
+				ctx.authed.workspace.id,
+				{ viewerId: ctx.authed.member.id, now: ctx.now },
+				{ archived: args.archived === true }
+			);
 			// A token acts as its member, so it sees whose buckets it may actually
 			// charge. Without this the model would keep proposing charges the
 			// submit path then refuses, with no way to tell which ones.
@@ -1943,7 +1953,42 @@ export const TOOLS: McpTool[] = [
 	},
 	{
 		name: 'archive_bucket',
-		description: 'Archive a bucket you no longer use. Its balance and history are kept.',
+		description:
+			'Archive a bucket you no longer use. Its balance and history are kept, and the balance still counts as set aside. Pass transfer_to (another of your buckets) to move what it holds there first.',
+		scope: 'write',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bucket_id: { type: 'string' },
+				transfer_to: {
+					type: 'string',
+					description: 'Another of your active buckets to receive the balance'
+				}
+			},
+			required: ['bucket_id'],
+			additionalProperties: false
+		},
+		async handler(ctx, args) {
+			const id = required(args, 'bucket_id');
+			const transferTo =
+				typeof args.transfer_to === 'string' && args.transfer_to ? args.transfer_to : undefined;
+			try {
+				await archiveBucket(ctx.db, ctx.deps, scopeOf(ctx), id, { transferTo });
+				return {
+					text: transferTo
+						? `Archived bucket ${id} and moved its balance to ${transferTo}.`
+						: `Archived bucket ${id}.`,
+					data: { bucket_id: id, status: 'archived', transfer_to: transferTo ?? null }
+				};
+			} catch (e) {
+				return { text: domainErrText(e), isError: true };
+			}
+		}
+	},
+	{
+		name: 'restore_bucket',
+		description:
+			'Bring back a bucket you archived. It returns paused, holding whatever it held; resume_bucket starts its schedule again.',
 		scope: 'write',
 		inputSchema: {
 			type: 'object',
@@ -1954,8 +1999,11 @@ export const TOOLS: McpTool[] = [
 		async handler(ctx, args) {
 			const id = required(args, 'bucket_id');
 			try {
-				await archiveBucket(ctx.db, scopeOf(ctx), id);
-				return { text: `Archived bucket ${id}.`, data: { bucket_id: id, status: 'archived' } };
+				await restoreBucket(ctx.db, scopeOf(ctx), id);
+				return {
+					text: `Restored bucket ${id}, paused.`,
+					data: { bucket_id: id, status: 'paused' }
+				};
 			} catch (e) {
 				return { text: domainErrText(e), isError: true };
 			}

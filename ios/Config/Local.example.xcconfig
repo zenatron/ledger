@@ -1,0 +1,5 @@
+// Copy to Local.xcconfig (git-ignored) and fill in.
+// Your Team ID is under Membership details at developer.apple.com/account.
+DEVELOPMENT_TEAM = ABCDE12345
+// Change if sh.pvi.ledger is taken or you want your own.
+// LEDGER_BUNDLE_ID = sh.pvi.ledger
