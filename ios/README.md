@@ -166,13 +166,23 @@ where it stopped. To add a service, add a line to `scripts/brands.txt`. Without
 the artwork the app falls back to the glyphs `scripts/gen-brands.ts` bundles from
 Simple Icons (CC0), then to the category's emoji.
 
+The pails, Harmony (a magpie) and the desk objects are rendered in Blender by
+`scripts/render/`, all in one studio (`studio.py`: the same metal, walnut, gold and
+light), and kept in `Resources/Objects.xcassets`. To change one, or after adding a
+colour to the picker (every picture takes about three minutes on a recent Mac):
+
+```bash
+uv venv --python 3.13 /tmp/render && uv pip install --python /tmp/render/bin/python bpy
+ios/scripts/render/all.sh /tmp/render/bin/python            # or just: ... pails, harmony, objects
+```
+
 Plan, the calendar and Income are served by the web pages' own loads and form
 actions (`src/lib/server/api/web-handlers.ts`), so their figures can't drift
 from the web. Debug builds accept `-LedgerTab 2` (and `-LedgerPlan buckets` or
-`-LedgerPlan calendar`, and `-LedgerSheet newRule|editRule|newBucket`) at launch to open straight onto a screen:
+`-LedgerPlan charges` to scroll there, and `-LedgerSheet newRule|editRule|newBucket`) at launch to open straight onto a screen:
 
 ```bash
-xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
+xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan buckets
 ```
 
 ## Roadmap

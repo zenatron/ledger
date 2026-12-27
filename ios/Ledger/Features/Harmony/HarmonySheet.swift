@@ -12,10 +12,11 @@ final class AppRoutes {
     var describe: String?
 }
 
-/// A sparkles button that opens Harmony, for any screen's toolbar.
+/// Harmony's face: the button that opens it, for any screen's toolbar.
 struct HarmonyButton: View {
     var body: some View {
-        Button { AppRoutes.shared.harmonyOpen = true } label: { Image(systemName: "sparkles") }
+        Button { AppRoutes.shared.harmonyOpen = true } label: { HarmonyFace(size: 38) }
+            .buttonStyle(.plain)
             .accessibilityLabel("Ask Harmony")
     }
 }
@@ -32,6 +33,7 @@ struct HarmonySheet: View {
     @State private var query = ""
     @State private var turns: [Turn] = []
     @State private var asking = false
+    @State private var mood = HarmonyBird.Mood.idle
     @FocusState private var focused: Bool
 
     struct Turn: Identifiable {
@@ -67,23 +69,38 @@ struct HarmonySheet: View {
                     if let last = turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
-            .safeAreaInset(edge: .bottom) { askBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Once you're talking, Harmony stands on the edge of the ask bar.
+                    if !turns.isEmpty {
+                        HarmonyBird(mood: mood)
+                            .frame(width: 92, height: 92)
+                            .padding(.leading, 12)
+                            .padding(.bottom, -14)
+                            .zIndex(1)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    askBar
+                }
+                .animation(.snappy(duration: 0.3), value: turns.isEmpty)
+            }
             .paperBackground()
             .navigationTitle("Harmony")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .task {
-                try? await Task.sleep(for: .milliseconds(350))
-                focused = true
-            }
         }
     }
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label { Text("Ask about your money") } icon: { Image(systemName: "sparkles").foregroundStyle(accent) }
+            HarmonyBird(mood: mood)
+                .frame(width: 190, height: 190)
+                .frame(maxWidth: .infinity)
+                .padding(.top, -24)
+                .padding(.bottom, -14)
+            Text("Ask about your money")
                 .font(Typeface.display(24))
                 .foregroundStyle(Palette.ink)
             Text("Spending by month, week or category, what's safe to spend, your net position. It can set up a bucket, add income or set a budget too, and you confirm before anything changes.")
@@ -124,7 +141,10 @@ struct HarmonySheet: View {
             } else if let f = t.failed {
                 Text(f).font(Typeface.body(15)).foregroundStyle(Palette.deny)
             } else {
-                ProgressView().padding(.leading, 4)
+                Text("Looking through the ledger…")
+                    .font(Typeface.body(15))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.leading, 4)
             }
         }
     }
@@ -132,13 +152,10 @@ struct HarmonySheet: View {
     private func replyCard(_ r: HarmonyReply, turn: Binding<Turn>) -> some View {
         let t = turn.wrappedValue
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(accent).padding(.top, 2)
-                Text(r.answer)
-                    .font(Typeface.body(16))
-                    .foregroundStyle(Palette.ink)
-                    .textSelection(.enabled)
-            }
+            Text(r.answer)
+                .font(Typeface.body(17))
+                .foregroundStyle(Palette.ink)
+                .textSelection(.enabled)
             if let detail = r.detail, !detail.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(detail.enumerated()), id: \.offset) { i, d in
@@ -154,15 +171,13 @@ struct HarmonySheet: View {
                         .padding(.vertical, 8)
                     }
                 }
-                .padding(.leading, 28)
             }
             if let done = t.done {
                 Label(done, systemImage: "checkmark.circle.fill")
                     .font(Typeface.body(15))
                     .foregroundStyle(Palette.approve)
-                    .padding(.leading, 28)
-            } else if let p = r.propose {
-                proposalActions(p, turn: turn).padding(.leading, 28)
+                } else if let p = r.propose {
+                proposalActions(p, turn: turn)
             } else if let describe = r.describe {
                 Button {
                     AppRoutes.shared.describe = describe
@@ -171,7 +186,6 @@ struct HarmonySheet: View {
                 } label: { Label("Open the new purchase form", systemImage: "plus") }
                     .buttonStyle(OutlineButtonStyle(tint: accent))
                     .font(Typeface.body(15, .semibold))
-                    .padding(.leading, 28)
             }
         }
         .padding(16)
@@ -252,15 +266,18 @@ struct HarmonySheet: View {
         query = ""
         asking = true
         defer { asking = false }
+        mood = .thinking
         turns.append(Turn(question: q))
         let i = turns.count - 1
         do {
             let r: HarmonyReply = try await api.post("harmony", body: ["query": q])
             turns[i].reply = r
+            mood = .found
             Haptics.tap()
         } catch {
             session.handle(error)
             turns[i].failed = error.localizedDescription
+            mood = .idle
         }
     }
 
@@ -271,6 +288,7 @@ struct HarmonySheet: View {
         do {
             let r: HarmonyReply = try await api.post("harmony/execute", json: ["proposal": p])
             turn.wrappedValue.done = r.answer
+            mood = .found
             Haptics.success()
             Push.shared.dataChanged()
         } catch {

@@ -81,7 +81,7 @@ struct SafeToSpendCard: View {
                 } else {
                     // Harmony's read, in the tone of the answer; the mark says who is speaking.
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "sparkles").font(.system(size: 12)).foregroundStyle(accent)
+                        HarmonyFace(size: 20).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
                         Text(sts.summary)
                     }
                     .font(Typeface.body(14))

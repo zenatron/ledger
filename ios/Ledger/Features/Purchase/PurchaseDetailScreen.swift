@@ -125,7 +125,7 @@ struct PurchaseDetailScreen: View {
                 }
             }
         }
-        .sensoryFeedback(.success, trigger: decided)
+        .overlay { ApprovalStamp(trigger: decided) }
         .sensoryFeedback(.success, trigger: done)
         .alert("Deny this request?", isPresented: $askDeny) {
             TextField("Reason (optional)", text: $denyReason)

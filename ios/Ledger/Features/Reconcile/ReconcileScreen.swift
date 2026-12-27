@@ -107,7 +107,7 @@ struct ReconcileScreen: View {
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
 
             if p.imports.isEmpty {
-                EmptyCard(symbol: "doc.text", title: "No statements yet",
+                EmptyCard(art: "statements", title: "No statements yet",
                           text: "Most banks export a CSV from their transactions page, and a PDF statement works too. Import one and Ledger will match it against what's recorded here.")
             } else {
                 VStack(alignment: .leading, spacing: 10) {

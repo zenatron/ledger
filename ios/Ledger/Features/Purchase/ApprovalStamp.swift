@@ -1,0 +1,92 @@
+import SwiftUI
+
+/// Approving, as it's done on paper: the stamp comes down, and lifts to leave
+/// its mark. Runs each time `trigger` goes up, once the server has agreed.
+struct ApprovalStamp: View {
+    let trigger: Int
+
+    private enum Step { case away, down, lifted }
+
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var step = Step.away
+    @State private var inked = false
+    @State private var showing = false
+
+    var body: some View {
+        ZStack {
+            if inked {
+                InkMark().transition(.opacity)
+            }
+            if showing {
+                Image("stamp")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 430, height: 430)
+                    // Its foot, not its middle, lands on the mark.
+                    .offset(y: step == .down ? -78 : -720)
+                    .rotationEffect(.degrees(step == .down ? 0 : step == .away ? -10 : 9))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: trigger) { Task { await press() } }
+    }
+
+    private func press() async {
+        if still {
+            Haptics.success()
+            withAnimation(.easeOut(duration: 0.2)) { inked = true }
+        } else {
+            step = .away
+            showing = true
+            try? await Task.sleep(for: .milliseconds(30))
+            // Ink only once it has landed.
+            await withCheckedContinuation { landed in
+                withAnimation(.easeIn(duration: 0.24), completionCriteria: .logicallyComplete) { step = .down } completion: { landed.resume() }
+            }
+            Haptics.success()
+            inked = true
+            try? await Task.sleep(for: .milliseconds(170))
+            withAnimation(.easeIn(duration: 0.34)) { step = .lifted }
+            try? await Task.sleep(for: .milliseconds(360))
+            showing = false
+        }
+        try? await Task.sleep(for: .milliseconds(1300))
+        withAnimation(.easeOut(duration: 0.45)) { inked = false }
+    }
+}
+
+/// What the rubber leaves: heavy where it bit, thin where it didn't.
+private struct InkMark: View {
+    var body: some View {
+        VStack(spacing: 2) {
+            Text("APPROVED").font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 38)).tracking(2)
+            Text(Date.now.formatted(.dateTime.month(.abbreviated).day().year()).uppercased())
+                .font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 15)).tracking(3)
+        }
+        .foregroundStyle(Palette.approve)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.approve, lineWidth: 5))
+        .mask {
+            Canvas { ctx, size in
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+                ctx.blendMode = .destinationOut
+                var seed: UInt64 = 7
+                func next() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat(seed >> 40) / CGFloat(1 << 24)
+                }
+                for _ in 0..<420 {
+                    let r = 0.4 + next() * next() * 2.2
+                    let at = CGPoint(x: next() * size.width, y: next() * size.height)
+                    ctx.fill(Path(ellipseIn: CGRect(x: at.x, y: at.y, width: r * 2, height: r * 1.6)), with: .color(.black.opacity(0.85)))
+                }
+            }
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 24).fill(Palette.paper.opacity(0.9)).blur(radius: 14))
+        .rotationEffect(.degrees(-8))
+    }
+}

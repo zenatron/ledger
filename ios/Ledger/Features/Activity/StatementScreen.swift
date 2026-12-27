@@ -189,7 +189,7 @@ private struct StatementBody: View {
                     Label {
                         Text("Harmony's read").foregroundStyle(Palette.ink3)
                     } icon: {
-                        Image(systemName: "sparkles").foregroundStyle(accent)
+                        HarmonyFace(size: 24)
                     }
                     .font(Typeface.body(12, .semibold))
                     .textCase(.uppercase)

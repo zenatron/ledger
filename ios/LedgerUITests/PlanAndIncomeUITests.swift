@@ -44,9 +44,36 @@ final class PlanAndIncomeUITests: XCTestCase {
         b.tap()
     }
 
+    /// The + menu on Plan, then what to add.
+    private func addToPlan(_ item: String) {
+        let add = app.buttons["Add to plan"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: add)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        add.tap()
+        let choice = app.buttons[item].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "missing \(item) in the + menu")
+        choice.tap()
+    }
+
+    /// Into the middle of the screen: "hittable" is also true under the translucent bars.
+    private func center(_ el: XCUIElement) {
+        let height = app.frame.height
+        for _ in 0..<14 {
+            guard el.exists else { return }
+            let y = el.frame.midY
+            if y > height * 0.2 && y < height * 0.8 { return }
+            let up = y >= height * 0.8
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.75 : 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.35 : 0.75)),
+                       withVelocity: .default, thenHoldForDuration: 0.1)
+        }
+    }
+
     private func hold(_ text: String, then item: String) {
         let row = app.staticTexts[text].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8), "missing row \(text)")
+        center(row)
         row.press(forDuration: 1.0)
         let b = app.buttons[item].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 5), "missing menu item \(item)")
@@ -129,11 +156,9 @@ final class PlanAndIncomeUITests: XCTestCase {
     // MARK: recurring
 
     func testRecurringCreatePauseEndRestartDelete() {
-        launch("-LedgerTab", "2")
+        launch("-LedgerTab", "2", "-LedgerPlan", "charges")
         let name = "UITest stream \(tag)"
-        let add = app.buttons["New recurring charge"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
+        addToPlan("Recurring Charge")
 
         type(app.textFields["Amount"], "9.99")
         type(app.textFields["What is it? A streaming service…"], name)
@@ -151,18 +176,20 @@ final class PlanAndIncomeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 10))
         hold(name, then: "Resume")
 
+        center(app.staticTexts[name].firstMatch)
         app.staticTexts[name].firstMatch.tap()
         let end = app.buttons["End this charge"]
         scrollTo(end)
         end.tap()
         confirm("End it")
 
-        let ended = app.staticTexts["ENDED"].firstMatch
-        scrollTo(ended)
+        let ended = app.buttons.matching(NSPredicate(format: "label MATCHES '[0-9]+ ended charges?'")).firstMatch
         XCTAssertTrue(ended.waitForExistence(timeout: 10))
+        center(ended)
         ended.tap()
         let row = app.staticTexts[name].firstMatch
-        scrollTo(row)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        center(row)
         shot("recurring-ended")
         row.tap()
 
@@ -195,9 +222,7 @@ final class PlanAndIncomeUITests: XCTestCase {
     }
 
     private func createBucket(_ name: String, amount: String) {
-        let add = app.buttons["New bucket"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
+        addToPlan("Bucket")
         type(app.textFields["Amount"], amount)
         type(app.textFields["What's it for? A trip, a rainy day…"], name + "\n")
         let onlyMe = app.buttons["Only me"]
@@ -222,13 +247,13 @@ final class PlanAndIncomeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Only me"].exists, "the charge scope shows on the row")
         createBucket(jar, amount: "10")
 
-        hold(trip, then: "Move money…")
+        hold(trip, then: "Move Money…")
         app.buttons["Add money"].tap()
         type(app.textFields["Amount"], "20")
         shot("bucket-move")
         app.buttons["Add it"].tap()
         // Back on the list once the server took it.
-        XCTAssertTrue(app.buttons["New bucket"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Add to plan"].waitForExistence(timeout: 10))
 
         // Archiving a bucket that holds money offers to move it into another.
         hold(trip, then: "Archive…")
@@ -246,11 +271,13 @@ final class PlanAndIncomeUITests: XCTestCase {
 
         // Archived isn't gone: open the list, restore it, and it's back (paused).
         let archivedList = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Archived buckets'")).firstMatch
-        scrollTo(archivedList)
         XCTAssertTrue(archivedList.waitForExistence(timeout: 10), "no Archived list")
+        center(archivedList)
         archivedList.tap()
         hold(jar, then: "Restore")
         let paused = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", jar)).firstMatch
+        // The shelf is above the archived list, and only builds the buckets in view.
+        for _ in 0..<4 where !paused.waitForExistence(timeout: 2) { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(paused.waitForExistence(timeout: 10), "\(jar) not back among the buckets")
         shot("bucket-restored")
         archiveBucket(jar)

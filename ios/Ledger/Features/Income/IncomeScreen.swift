@@ -78,7 +78,7 @@ struct IncomeScreen: View {
         let past = p.entries.filter(\.past).sorted { $0.receivedAt > $1.receivedAt }
 
         if p.entries.isEmpty {
-            EmptyCard(symbol: "dollarsign.circle", title: "No income yet",
+            EmptyCard(art: "stacks", title: "No income yet",
                       text: "Add a salary or a one-off and Safe to Spend starts counting it.")
         } else {
             hero(p, current: current)

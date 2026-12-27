@@ -370,7 +370,7 @@ struct ActivityScreen: View {
             path.append(StatementRoute(month: String(a.meta.rangeFrom.prefix(7))))
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(accent)
+                HarmonyFace(size: 24)
                 Text("Read the \(SpendingTrack.monthName(a.meta.rangeFrom) ?? a.meta.label) statement")
             }
             .font(Typeface.body(15, .semibold))

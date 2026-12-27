@@ -3,13 +3,12 @@ import SwiftUI
 /// A month of what's still to come: bills going out, income coming in,
 /// buckets filling. The month is a loose ledger sheet on a pad: each day
 /// carries the mark of what lands on it, and the pad turns to the next month.
-/// The list below says what each one is, by date or by size.
-struct CalendarScreen: View {
-    let me: Me
+struct CalendarPad: View {
     /// What the Plan tab already holds: categories and buckets lend the
-    /// calendar their icons, and a new charge needs it for its form.
+    /// calendar their icons.
     var plan: PlanPage?
-    var onChanged: () -> Void = {}
+    /// Goes up when something on the page changed, so the pad is redrawn too.
+    var refresh = 0
 
     @Environment(Session.self) private var session
     @Environment(\.ledgerAccent) private var accent
@@ -20,68 +19,38 @@ struct CalendarScreen: View {
     @State private var openDay: CalendarMonth.Day?
     @State private var dragX: CGFloat = 0
     @State private var forward = true
-    @State private var composing = false
-    @AppStorage("CalendarOrder") private var order = Order.date
+    @State private var opened = false
+    /// The month the pad opened itself on, when this one had nothing left in it.
+    @State private var openedOn: String?
     @ScaledMetric(relativeTo: .body) private var cellHeight: CGFloat = 48
-
-    enum Order: String, CaseIterable {
-        case date, amount, name
-        var label: String {
-            switch self {
-            case .date: "By date"
-            case .amount: "By amount"
-            case .name: "By name"
-            }
-        }
-    }
 
     private static let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
 
+    private struct Request: Hashable {
+        let month: String?
+        let refresh: Int
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if let d = data {
-                    hero(d).padding(.top, 8)
-                    pad(d).padding(.top, 24)
-                    upcoming(d).padding(.top, 32)
-                } else if let errorText {
-                    Text(errorText)
-                        .font(Typeface.body(16))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 40)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
-        }
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .paperBackground()
-        .navigationTitle("Scheduled")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if plan != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { composing = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("New recurring charge")
-                }
+        VStack(spacing: 0) {
+            if let d = data {
+                hero(d)
+                pad(d).padding(.top, 24)
+            } else if let errorText {
+                Text(errorText)
+                    .font(Typeface.body(16))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.vertical, 40)
+            } else {
+                // Roughly the pad's own height, so the page below doesn't jump when it lands.
+                ProgressView().frame(maxWidth: .infinity, minHeight: 520)
             }
         }
-        .task(id: month) { await load() }
+        .task(id: Request(month: month, refresh: refresh)) { await load() }
         .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
-        .refreshable { await load() }
         .sheet(item: $openDay) { day in
             if let d = data { DaySheet(day: day, data: d, plan: plan) }
-        }
-        .sheet(isPresented: $composing) {
-            if let plan {
-                RecurringSheet(me: me, plan: plan.recurring, mode: .create) {
-                    onChanged()
-                    Task { await load() }
-                }
-            }
         }
     }
 
@@ -181,7 +150,7 @@ struct CalendarScreen: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if !d.isThisMonth {
-                Button { turn(to: nil, forward: ordinal(d) < Self.thisMonth) } label: {
+                Button { turn(to: Self.thisMonthKey, forward: ordinal(d) < Self.thisMonth) } label: {
                     Text("Today")
                         .font(Typeface.body(15, .semibold))
                         .foregroundStyle(Palette.ink)
@@ -202,6 +171,10 @@ struct CalendarScreen: View {
     private static var thisMonth: Int {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: .now)
         return (c.year ?? 0) * 12 + (c.month ?? 0)
+    }
+
+    private static var thisMonthKey: String {
+        String(format: "%04d-%02d", (thisMonth - 1) / 12, (thisMonth - 1) % 12 + 1)
     }
 
     private func stepButton(_ symbol: String, _ label: String, _ dir: Int) -> some View {
@@ -306,100 +279,17 @@ struct CalendarScreen: View {
         return parts.joined(separator: ", ")
     }
 
-    // MARK: upcoming
-
-    private struct Item: Identifiable {
-        let id: String
-        let day: CalendarMonth.Day
-        let entry: CalendarMonth.Entry
-    }
-
-    private func items(_ d: CalendarMonth) -> [Item] {
-        let all = d.days.filter { !isPast($0.day, d) }.flatMap { day in
-            day.ranked.enumerated().map { i, e in Item(id: "\(day.day)-\(i)-\(e.sourceId)", day: day, entry: e) }
-        }
-        return switch order {
-        case .date: all
-        case .amount: all.sorted { $0.entry.amountMinor > $1.entry.amountMinor }
-        case .name: all.sorted { $0.entry.label.localizedCaseInsensitiveCompare($1.entry.label) == .orderedAscending }
-        }
-    }
-
-    @ViewBuilder
-    private func upcoming(_ d: CalendarMonth) -> some View {
-        let items = items(d)
-        if items.isEmpty {
-            VStack(spacing: 14) {
-                Text(d.isThisMonth ? "Nothing else scheduled this month." : "Nothing scheduled in \(monthName(d)).")
-                    .font(Typeface.body(16))
-                    .foregroundStyle(Palette.ink3)
-                if d.isThisMonth {
-                    Button { step(1) } label: {
-                        Text("See Next Month").font(Typeface.body(15, .semibold)).foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 6)
-                    }
-                    .buttonStyle(.glass)
-                }
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Upcoming")
-                        .font(Typeface.display(24, relativeTo: .title2))
-                        .foregroundStyle(Palette.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    orderMenu
-                }
-                VStack(spacing: 0) {
-                    ForEach(items) { item in
-                        Button { openDay = item.day } label: {
-                            EntryLine(entry: item.entry, currency: d.currency, plan: plan, when: when(item.day.day, d))
-                                .padding(.vertical, 11)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(RowPressStyle())
-                    }
-                }
-                if items.contains(where: \.entry.estimate) {
-                    Text("Dotted figures are estimates: what those bills cost last time.")
-                        .font(Typeface.body(12))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 6)
-                }
-            }
-        }
-    }
-
-    private var orderMenu: some View {
-        Menu {
-            Picker("Order", selection: $order.animation(.snappy(duration: 0.24))) {
-                ForEach(Order.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-        } label: {
-            GlassMenuLabel(order.label)
-        }
-        .buttonStyle(.glass)
-        .sensoryFeedback(.selection, trigger: order)
-        .accessibilityLabel("Order, \(order.label)")
-    }
-
-    private func when(_ n: Int, _ d: CalendarMonth) -> String {
-        if let today = d.todayDay {
-            if n == today { return "Today" }
-            if n == today + 1 { return "Tomorrow" }
-        }
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
-        let date = cal.date(from: DateComponents(year: d.month.y, month: d.month.m, day: n)) ?? .now
-        return date.formatted(Date.FormatStyle(timeZone: cal.timeZone).weekday(.wide).month(.abbreviated).day())
-    }
-
     private func load() async {
         guard let api = session.api else { return }
         do {
-            let next: CalendarMonth = try await api.get("calendar", query: month.map { [.init(name: "m", value: $0)] } ?? [])
+            var next: CalendarMonth = try await api.get("calendar", query: (month ?? openedOn).map { [.init(name: "m", value: $0)] } ?? [])
+            // A month with nothing left in it has nothing to say: open on the next one.
+            if !opened, month == nil, next.isThisMonth, !next.days.contains(where: { !isPast($0.day, next) && !$0.entries.isEmpty }),
+               let following: CalendarMonth = try? await api.get("calendar", query: [.init(name: "m", value: next.month.next)]) {
+                openedOn = next.month.next
+                next = following
+            }
+            opened = true
             withAnimation(.easeOut(duration: 0.32)) { data = next }
             errorText = nil
         } catch is CancellationError {
@@ -519,8 +409,6 @@ struct EntryLine: View {
     let entry: CalendarMonth.Entry
     let currency: String
     var plan: PlanPage?
-    /// The day it lands on, when the line stands outside its day.
-    var when: String?
 
     var body: some View {
         HStack(spacing: 14) {
@@ -530,9 +418,9 @@ struct EntryLine: View {
                     .font(Typeface.body(17, .medium))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                detail
+                Text(kindLabel)
                     .font(Typeface.body(14))
-                    .foregroundStyle(Palette.ink3)
+                    .foregroundStyle(kindColor)
             }
             Spacer(minLength: 8)
             Text((entry.direction == "in" ? "+" : "") + Format.money(entry.amountMinor, currency))
@@ -541,13 +429,6 @@ struct EntryLine: View {
                 .foregroundStyle(entry.direction == "in" ? Palette.approve : entry.direction == "none" ? Palette.ink3 : Palette.ink)
                 .underline(entry.estimate, pattern: .dot, color: Palette.ink3)
         }
-    }
-
-    /// Under a date, a plain bill goes without saying; anything else is named.
-    private var detail: Text {
-        let kind = Text(kindLabel).foregroundStyle(kindColor)
-        guard let when else { return kind }
-        return entry.kind == "bill" ? Text(when) : Text("\(when) · \(kind)")
     }
 
     private var kindLabel: String {

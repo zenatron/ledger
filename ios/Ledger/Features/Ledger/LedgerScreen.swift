@@ -67,11 +67,15 @@ struct LedgerScreen: View {
                 }
 
                 if model.loaded && model.entries.isEmpty && model.errorText == nil {
-                    Text(model.search.isEmpty && model.tokens.isEmpty ? "Nothing in the ledger yet." : "Nothing matches that.")
-                        .font(Typeface.body(16))
-                        .foregroundStyle(Palette.ink3)
+                    let blank = model.search.isEmpty && model.tokens.isEmpty
+                    VStack(spacing: 4) {
+                        HarmonyBird(mood: blank ? .asleep : .thinking).frame(width: 150, height: 150)
+                        Text(blank ? "Nothing in the ledger yet." : "Nothing matches that.")
+                            .font(Typeface.body(16))
+                            .foregroundStyle(Palette.ink3)
+                    }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 32)
+                        .padding(.vertical, 20)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
