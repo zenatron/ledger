@@ -4,6 +4,12 @@ import SwiftUI
 /// its mark. Runs each time `trigger` goes up, once the server has agreed.
 struct ApprovalStamp: View {
     let trigger: Int
+    /// Where the page's last line ends, in global coordinates. The mark goes on
+    /// the clear paper below it, or as low as it fits when there isn't any.
+    let contentEnd: CGFloat
+
+    /// Half the mark's height, tilt included, and a little air.
+    private static let reach: CGFloat = 92
 
     private enum Step { case away, down, lifted }
 
@@ -13,6 +19,17 @@ struct ApprovalStamp: View {
     @State private var showing = false
 
     var body: some View {
+        GeometryReader { page in
+            let lowest = page.size.height - Self.reach
+            let y = min(lowest, max(Self.reach, contentEnd - page.frame(in: .global).minY + Self.reach))
+            marks(at: y).position(x: page.size.width / 2, y: y)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: trigger) { Task { await press() } }
+    }
+
+    private func marks(at y: CGFloat) -> some View {
         ZStack {
             if inked {
                 InkMark().transition(.opacity)
@@ -23,14 +40,10 @@ struct ApprovalStamp: View {
                     .scaledToFit()
                     .frame(width: 430, height: 430)
                     // Its foot, not its middle, lands on the mark.
-                    .offset(y: step == .down ? -78 : -720)
+                    .offset(y: step == .down ? -78 : -(y + 420))
                     .rotationEffect(.degrees(step == .down ? 0 : step == .away ? -10 : 9))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onChange(of: trigger) { Task { await press() } }
     }
 
     private func press() async {

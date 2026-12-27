@@ -24,6 +24,8 @@ struct PurchaseDetailScreen: View {
     @State private var askDeny = false
     @State private var denyReason = ""
     @State private var decided = 0
+    /// Where the page's last line ends on screen, so the stamp can land below it.
+    @State private var contentEnd: CGFloat = 0
     @State private var viewing: PurchaseDetail.Image?
 
     // Inline edits and confirmations.
@@ -99,6 +101,7 @@ struct PurchaseDetailScreen: View {
                 }
             }
             .padding(.horizontal, 20)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { contentEnd = $0 }
             .padding(.bottom, 40)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -125,7 +128,7 @@ struct PurchaseDetailScreen: View {
                 }
             }
         }
-        .overlay { ApprovalStamp(trigger: decided) }
+        .overlay { ApprovalStamp(trigger: decided, contentEnd: contentEnd) }
         .sensoryFeedback(.success, trigger: done)
         .alert("Deny this request?", isPresented: $askDeny) {
             TextField("Reason (optional)", text: $denyReason)
@@ -199,6 +202,7 @@ struct PurchaseDetailScreen: View {
             Text(String(item.requester.name.prefix(1)).uppercased())
                 .font(Typeface.display(18, relativeTo: .headline))
                 .foregroundStyle(Palette.paper)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the circle doesn't grow
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(Palette.ink))
                 .accessibilityHidden(true)
@@ -209,6 +213,7 @@ struct PurchaseDetailScreen: View {
                 .font(Typeface.body(14, stale ? .semibold : .regular))
                 .foregroundStyle(stale ? Palette.pending : Palette.ink3)
         }
+        .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
     }
 
@@ -366,6 +371,10 @@ struct PurchaseDetailScreen: View {
                 }
             }
             .font(Typeface.body(17, .semibold))
+            // One line always. Like the system's own bars, it stops growing before the page does.
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .controlSize(.large)
             .disabled(busy)
             .padding(.horizontal, 20)
