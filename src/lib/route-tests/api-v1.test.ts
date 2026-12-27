@@ -62,6 +62,7 @@ const reconcileApi = await import('../../routes/api/v1/reconcile/+server');
 const reconcileImport = await import('../../routes/api/v1/reconcile/[importId=uuid]/+server');
 
 afterEach(async () => {
+	vi.useRealTimers();
 	await h?.close();
 	h = undefined;
 });
@@ -326,6 +327,79 @@ describe('GET /api/v1/activity', () => {
 		expect(owner.paidMinor).toBe(1200);
 		expect(r.json.isOwner).toBe(true);
 		expect(r.json.showBudgets).toBe(true);
+	});
+
+	it('compares like for like, ranks shops, and drills into a shop', async () => {
+		// A fixed mid-month day, so "the first 10 days" means the same every run.
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-10T16:00:00Z') });
+		const s = await seed();
+		const cat = await s.ws.addCategory('Groceries');
+		const shop = await s.ws.addMerchant({ name: 'Grocer' });
+		const gifts = await s.ws.addMerchant({ name: 'Jeweller' });
+		const at = (day: string) => new Date(`2026-${day}T16:00:00Z`);
+		const sealed = (day: string) => ({
+			amountMinor: 9000n,
+			completedAt: at(day),
+			memberId: s.kid,
+			merchantId: gifts,
+			sealedFromMemberIds: [s.ws.ownerMemberId],
+			sealedUntil: at('07-01')
+		});
+
+		const bought = await s.ws.addPurchase({
+			amountMinor: 1500n,
+			merchantId: shop,
+			completedAt: at('06-02')
+		});
+		await s.ws.addPurchase({
+			amountMinor: -500n,
+			merchantId: shop,
+			completedAt: at('06-03'),
+			state: 'refunded',
+			parentPurchaseId: bought
+		});
+		await s.ws.addPurchase({ amountMinor: 700n, categoryId: cat, completedAt: at('05-10') });
+		// Later in May than June has got to: in the bars, not in the total.
+		await s.ws.addPurchase({ amountMinor: 400n, categoryId: cat, completedAt: at('05-11') });
+		await s.ws.addPurchase(sealed('05-05'));
+		await s.ws.addPurchase(sealed('06-05'));
+
+		const get = (q: string) =>
+			call(activity.GET, s.ownerToken, 'GET', undefined, `/api/v1/activity?${q}`);
+		const r = await get('period=month');
+		expect(r.status).toBe(200);
+		expect(r.json.comparison.complete).toBe(false);
+		expect(r.json.comparison.prevMinor).toBe(700);
+		expect(r.json.comparison.categories).toEqual([{ categoryId: cat, totalMinor: 700 }]);
+		const points: { key: string; totalMinor: number }[] = r.json.comparison.points;
+		expect(points).toHaveLength(31);
+		expect(points[0]).toEqual({ key: '2026-05-01', totalMinor: 0 });
+		expect(points.reduce((a, p) => a + p.totalMinor, 0)).toBe(1100);
+		expect(r.json.shops).toEqual([
+			{ merchantId: shop, name: 'Grocer', totalMinor: 1000, count: 1 }
+		]);
+
+		const q = `?merchant=${shop}&from=${r.json.rangeFrom}&to=${r.json.rangeTo}&basis=spend`;
+		const l = await call(ledger.GET, s.ownerToken, 'GET', undefined, `/api/v1/ledger${q}`);
+		expect(l.json.total).toBe(2);
+		expect(
+			l.json.entries.reduce((a: number, e: { amountMinor: number }) => a + e.amountMinor, 0)
+		).toBe(1000);
+		expect(l.json.sections).toBeNull();
+
+		const bad = await call(
+			ledger.GET,
+			s.ownerToken,
+			'GET',
+			undefined,
+			'/api/v1/ledger?merchant=nope'
+		);
+		expect(bad.status).toBe(200);
+
+		const year = await get('period=year');
+		expect(year.json.comparison.points).toHaveLength(12);
+		expect(year.json.comparison.points[0].key).toBe('2025-01');
+		expect((await get('period=day')).json.comparison).toBeNull();
 	});
 
 	it('sets a budget through the web form, for the owner only', async () => {

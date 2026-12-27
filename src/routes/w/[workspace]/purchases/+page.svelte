@@ -54,6 +54,7 @@
 	let search = $state(page.url.searchParams.get('q') ?? '');
 	const category = $derived(page.url.searchParams.get('category') ?? '');
 	const member = $derived(page.url.searchParams.get('member') ?? '');
+	const merchant = $derived(page.url.searchParams.get('merchant') ?? '');
 	const from = $derived(page.url.searchParams.get('from') ?? '');
 	const to = $derived(page.url.searchParams.get('to') ?? '');
 	const bbox = $derived(page.url.searchParams.get('bbox') ?? '');
@@ -92,6 +93,12 @@
 		if (member) {
 			const name = data.members.find((m) => m.id === member)?.name ?? 'Member';
 			out.push({ key: 'member', label: name, clear: { member: '' } });
+		}
+		if (merchant) {
+			// Named off the rows it returned, like the bbox chip.
+			const row = items.find((e) => e.kind === 'purchase' && e.merchantName);
+			const name = row?.kind === 'purchase' ? row.merchantName : null;
+			out.push({ key: 'merchant', label: name ?? 'One shop', clear: { merchant: '' } });
 		}
 		if (category) {
 			const name =
@@ -311,7 +318,8 @@
 			from: '',
 			to: '',
 			basis: '',
-			recurring: ''
+			recurring: '',
+			merchant: ''
 		});
 	}
 

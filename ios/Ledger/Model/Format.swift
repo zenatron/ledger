@@ -44,14 +44,14 @@ enum Format {
     }
 
     /// "$5000": whole units, no grouping, for a calendar square's tiny figure.
-    static func whole(_ minor: Int, _ currency: String) -> String {
+    static func whole(_ minor: Int, _ currency: String, grouped: Bool = false) -> String {
         let f = formatter(currency)
         let digits = f.maximumFractionDigits
         let w = NumberFormatter()
         w.numberStyle = .currency
         w.currencyCode = currency
         w.maximumFractionDigits = 0
-        w.usesGroupingSeparator = false
+        w.usesGroupingSeparator = grouped
         let value = (Decimal(minor) / pow(10, digits)) as NSDecimalNumber
         return w.string(from: value) ?? "\(minor)"
     }

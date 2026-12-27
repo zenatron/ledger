@@ -67,6 +67,8 @@ export interface LedgerOpts {
 	/** Sentinel for "has no category" — the rows analytics shows as "Other". */
 	uncategorized?: boolean;
 	memberId?: string;
+	/** Only purchases from this vendor — the Activity screen's shop rows. */
+	merchantId?: string;
 	/** Only purchases known to be on this card. */
 	accountId?: string;
 	/** Only charges a recurring rule generated — what the Plan page links to. */
@@ -136,6 +138,7 @@ export async function listLedger(
 	if (opts.categoryId) purchaseWhere.push(eq(purchase.categoryId, opts.categoryId));
 	if (opts.uncategorized) purchaseWhere.push(isNull(purchase.categoryId));
 	if (opts.memberId) purchaseWhere.push(eq(purchase.memberId, opts.memberId));
+	if (opts.merchantId) purchaseWhere.push(eq(purchase.merchantId, opts.merchantId));
 	if (opts.accountId) purchaseWhere.push(eq(purchase.accountId, opts.accountId));
 	if (opts.recurringOnly) purchaseWhere.push(isNotNull(purchase.recurringRuleId));
 	if (opts.bbox) {
@@ -188,6 +191,7 @@ export async function listLedger(
 		!opts.categoryId &&
 		!opts.uncategorized &&
 		!opts.memberId &&
+		!opts.merchantId &&
 		!opts.accountId &&
 		// A bucket movement is not a charge any rule made.
 		!opts.recurringOnly &&

@@ -206,20 +206,30 @@ struct Ribbon: View {
 
     var body: some View {
         let shown = parts.filter { $0.minor > 0 }
-        let total = max(1, shown.reduce(0) { $0 + $1.minor })
         GeometryReader { geo in
-            let gaps = CGFloat(max(0, shown.count - 1)) * 2
+            let widths = widths(of: shown, in: geo.size.width - CGFloat(max(0, shown.count - 1)) * 2)
             HStack(spacing: 2) {
-                ForEach(shown) { p in
+                ForEach(Array(zip(shown, widths)), id: \.0.id) { p, width in
                     Capsule()
                         .fill(p.color)
                         .opacity(p.dimmed ? 0.25 : 1)
-                        .frame(width: max(height * 0.6, (geo.size.width - gaps) * CGFloat(p.minor) / CGFloat(total)))
+                        .frame(width: width)
                 }
             }
         }
         .frame(height: height)
         .accessibilityHidden(true)
+    }
+
+    /// The smallest parts keep a sliver to be seen by; the rest share what's
+    /// left, so the whole never outgrows its row.
+    private func widths(of parts: [Part], in room: CGFloat) -> [CGFloat] {
+        let total = CGFloat(max(1, parts.reduce(0) { $0 + $1.minor }))
+        let sliver = min(height * 0.6, max(0, room) / CGFloat(max(1, parts.count)))
+        let shares = parts.map { max(0, room) * CGFloat($0.minor) / total }
+        let owed = shares.reduce(0) { $0 + max(0, sliver - $1) }
+        let spare = shares.reduce(0) { $0 + max(0, $1 - sliver) }
+        return shares.map { $0 <= sliver ? sliver : $0 - owed * ($0 - sliver) / max(spare, 1) }
     }
 }
 
@@ -289,5 +299,35 @@ struct StateChip: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(filled ? color.opacity(0.14) : Palette.surface2))
+    }
+}
+
+/// A section's heading in the display face, where an overline would be too quiet.
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(Typeface.display(24, relativeTo: .title2))
+            .foregroundStyle(Palette.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What a glass dropdown wears, as on the calendar.
+struct GlassMenuLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+            Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
+        }
+        .font(Typeface.body(15, .semibold))
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 4)
+        .frame(minHeight: 28)
     }
 }

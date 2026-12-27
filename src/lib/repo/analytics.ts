@@ -328,6 +328,49 @@ export async function placeBreakdown(
 	}));
 }
 
+export interface MerchantSlice {
+	merchantId: string;
+	name: string;
+	totalMinor: bigint;
+	/** Purchases, not rows: a refund is money back, not another visit. */
+	count: number;
+}
+
+/**
+ * Where the money went by shop, net of refunds. Entered through `purchase` for
+ * the same seal reason as the place queries above.
+ */
+export async function merchantBreakdown(
+	db: Db,
+	scope: AnalyticsScope,
+	period: Period,
+	now: Date,
+	limit = 6
+): Promise<MerchantSlice[]> {
+	const total = sql<string>`sum(${purchase.finalAmountMinor})`;
+	const rows = await db
+		.select({
+			merchantId: merchant.id,
+			name: merchant.name,
+			total,
+			n: sql<string>`count(*) filter (where ${purchase.parentPurchaseId} is null)`
+		})
+		.from(purchase)
+		.innerJoin(merchant, eq(purchase.merchantId, merchant.id))
+		.where(spentInPeriod(scope, period, now))
+		.groupBy(merchant.id, merchant.name)
+		// A shop that gave back as much as it took isn't somewhere money went.
+		.having(sql`${total} > 0`)
+		.orderBy(sql`${total} desc`, merchant.name)
+		.limit(limit);
+	return rows.map((r) => ({
+		merchantId: r.merchantId,
+		name: r.name,
+		totalMinor: BigInt(r.total),
+		count: Number(r.n)
+	}));
+}
+
 /** Whether this workspace has ever pinned anything the viewer can see. Drives
  *  whether the map affordance appears at all. */
 export async function hasAnyPlace(db: Db, scope: AnalyticsScope, now: Date): Promise<boolean> {

@@ -1,6 +1,6 @@
 import XCTest
 
-/// Activity's "+ New budget", driven as a person would: a budget scheduled
+/// Activity's Budgets menu, driven as a person would: a budget scheduled
 /// for next month shows under Scheduled, then is removed again. Next month,
 /// so the figures for this one are never touched.
 final class BudgetUITests: XCTestCase {
@@ -60,9 +60,12 @@ final class BudgetUITests: XCTestCase {
         // Left by an interrupted run: clear it first.
         if scheduledRow().waitForExistence(timeout: 6) { removeScheduled() }
 
-        let newBudget = app.buttons["Add Budget"]
-        scrollTo(newBudget)
-        XCTAssertTrue(newBudget.waitForExistence(timeout: 10))
+        let budgets = app.buttons["Budgets"].firstMatch
+        XCTAssertTrue(budgets.waitForExistence(timeout: 10))
+        scrollTo(budgets)
+        budgets.tap()
+        let newBudget = app.buttons["New Budget"].firstMatch
+        XCTAssertTrue(newBudget.waitForExistence(timeout: 5))
         newBudget.tap()
 
         let amount = app.textFields["Amount"]

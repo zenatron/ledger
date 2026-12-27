@@ -69,6 +69,37 @@ export function daysInPeriod(period: Period): number {
 	return listDays(period).length;
 }
 
+/**
+ * The stretch of the previous window that is like for like with the current one.
+ * A finished window compares whole against whole; one still running compares
+ * against as many days as have passed (today included), or a part-month always
+ * looks thrifty beside a full one. A year cuts at the same calendar date rather
+ * than the same day count, so a leap year doesn't shift it by a day.
+ */
+export function comparisonWindow(
+	kind: 'day' | 'week' | 'month' | 'year',
+	current: Period,
+	previous: Period,
+	today: CalDate
+): { window: Period; complete: boolean } {
+	if (compareDates(today, current.toExclusive) >= 0) return { window: previous, complete: true };
+
+	let end = previous.from;
+	if (compareDates(today, current.from) >= 0) {
+		if (kind === 'year') {
+			const y = previous.from.y;
+			// Feb 29 has no twin in a common year.
+			const d = Math.min(today.d, daysInMonth(y, today.m));
+			end = addDays({ y, m: today.m, d }, 1);
+		} else {
+			const elapsed = listDays({ from: current.from, toExclusive: addDays(today, 1) }).length;
+			end = addDays(previous.from, elapsed);
+		}
+	}
+	if (compareDates(end, previous.toExclusive) > 0) end = previous.toExclusive;
+	return { window: { from: previous.from, toExclusive: end }, complete: false };
+}
+
 const MONTHS = [
 	'January',
 	'February',

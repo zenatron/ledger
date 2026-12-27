@@ -378,14 +378,7 @@ struct CalendarScreen: View {
                 ForEach(Order.allCases, id: \.self) { Text($0.label).tag($0) }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(order.label)
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
-            }
-            .font(Typeface.body(15, .semibold))
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 4)
-            .frame(minHeight: 28)
+            GlassMenuLabel(order.label)
         }
         .buttonStyle(.glass)
         .sensoryFeedback(.selection, trigger: order)

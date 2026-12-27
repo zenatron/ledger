@@ -2,7 +2,7 @@
  * GET — the ledger as the web app shows it: the to-do sections (on the first
  * unfiltered page) and the Recent feed. Query: offset, limit (1–100, default
  * 50), and the web ledger's own filters — q, category ('none' for
- * uncategorized), member, from/to (inclusive dates), basis, bbox — read by the
+ * uncategorized), member, merchant, from/to (inclusive dates), basis, bbox — read by the
  * same parser, so an Activity drill-through lists exactly the rows it summed.
  */
 import { listLedger } from '$lib/repo/ledger';
@@ -29,6 +29,7 @@ export const GET: RequestHandler = (event) =>
 			!!opts.categoryId ||
 			!!opts.uncategorized ||
 			!!opts.memberId ||
+			!!opts.merchantId ||
 			!!opts.from ||
 			!!opts.to ||
 			!!opts.bbox;
