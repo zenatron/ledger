@@ -151,10 +151,20 @@ Ledger/
 scripts/        icon and brand-mark generators, TestFlight upload
 ```
 
-Known services (Netflix, Spotify, Notion…) show their own mark in Plan and the
-calendar. The glyphs are bundled from Simple Icons and matched by name on the
-phone, so no logo service learns what you pay for. To add one, edit the lists in
-`scripts/gen-brands.ts` and run it from the repo root (its header says how).
+Known services (Netflix, Google One, Spotify…) show their own app icon in Plan,
+the calendar and on requests, matched by name on the phone, so no logo service
+learns what you pay for. The artwork belongs to its owners, so it is downloaded
+on the Mac into a git-ignored catalog rather than committed. Before a build, from
+the repo root:
+
+```bash
+bun ios/scripts/fetch-app-icons.ts
+```
+
+Apple throttles the lookups; if it says so, run it again later and it picks up
+where it stopped. To add a service, add a line to `scripts/brands.txt`. Without
+the artwork the app falls back to the glyphs `scripts/gen-brands.ts` bundles from
+Simple Icons (CC0), then to the category's emoji.
 
 Plan, the calendar and Income are served by the web pages' own loads and form
 actions (`src/lib/server/api/web-handlers.ts`), so their figures can't drift

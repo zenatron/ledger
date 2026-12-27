@@ -1,0 +1,383 @@
+# Services the app knows by sight. One per line:
+#   App Store search term | names a charge may contain (whole words; default: the term) | flags
+# "=" in flags: an everyday word, matched only when it is the charge's whole name.
+# "id:123" in flags: take exactly this App Store app. Surer than a search, and not throttled.
+
+# Video
+Netflix
+Hulu
+Disney+ | disney, disney plus
+HBO Max | hbo max, hbo
+Peacock TV | peacock, peacock tv | =
+Paramount+ | paramount, paramount plus
+Amazon Prime Video | prime video
+Apple TV | apple tv | id:1174078549
+YouTube | youtube, youtube premium
+YouTube TV
+YouTube Kids
+Crunchyroll
+ESPN | espn
+Fubo | fubo, fubotv
+Sling | sling tv | id:945077360
+Philo | philo
+DAZN
+MUBI
+The Criterion Channel | criterion | id:1454275199
+Plex | plex
+Twitch | twitch
+Vimeo
+CuriosityStream
+Nebula | nebula | =
+STARZ
+AMC+ | amc plus
+BritBox
+Shudder
+Discovery+ | discovery plus
+MGM+ | mgm plus
+Dropout | dropout | =
+Letterboxd
+Tubi
+F1 TV
+MLB
+NBA
+NFL
+Emby
+Infuse | infuse | =
+
+# Music and audio
+Spotify
+Apple Music | apple music | id:1108187390
+YouTube Music
+Tidal
+Deezer
+Pandora | pandora | =
+SoundCloud
+SiriusXM | siriusxm, sirius xm, sirius
+Qobuz
+Amazon Music
+Audible
+Pocket Casts
+Overcast | overcast | =
+Libro.fm | libro fm
+Everand | everand, scribd
+Shazam
+iHeart | iheart, iheartradio
+
+# Google, Apple, Microsoft, Amazon
+Google One | google one, google storage
+Google | google | id:284815942
+Google Drive
+Google Gemini | gemini, google ai
+Google Home | google home, nest aware, nest
+Google Fi Wireless | google fi
+Google Photos
+Google Play | google play | id:284815942
+Google Cloud | google cloud
+Google Maps
+Gmail
+Microsoft OneDrive | onedrive | id:477537958
+Microsoft Teams
+Microsoft Outlook | microsoft outlook, outlook | id:951937596 =
+Xbox | xbox, game pass
+Amazon Shopping | amazon, amazon prime
+Amazon Kindle | kindle | id:302584613
+Amazon Alexa | alexa
+Ring | ring, ring protect | =
+Blink Home Monitor | blink | =
+
+# AI
+ChatGPT | chatgpt, openai
+Claude by Anthropic | claude, anthropic
+Perplexity
+Grok | grok, xai
+Microsoft Copilot | copilot
+Poe | poe | =
+Vibe by Mistral | mistral, le chat
+DeepSeek
+ElevenLabs
+Suno
+Character AI | character ai
+
+# Work and creative
+Notion
+Slack | slack
+Zoom Workplace | zoom
+Discord | discord, nitro
+Figma
+Canva
+Lightroom | lightroom
+Adobe Photoshop | photoshop
+Acrobat Reader | acrobat | id:469337564
+Dropbox
+Box | box | =
+Evernote
+Todoist
+TickTick
+Things 3 | things, things 3 | =
+Obsidian
+Craft Notes | craft | id:1487937127 =
+Bear Markdown Notes | bear | =
+Goodnotes
+Notability
+Linear | linear | =
+Asana
+Trello
+monday.com | monday com
+ClickUp
+Airtable
+Miro
+Basecamp
+Jira | jira, atlassian
+GitHub
+Grammarly
+Superhuman
+Fantastical
+Calendly
+Raycast
+Squarespace
+Wix | wix
+Shopify
+WordPress
+GoDaddy
+Cloudflare One Agent | cloudflare
+Mailchimp
+LinkedIn
+Intuit QuickBooks | quickbooks
+FreshBooks
+Xero
+DocuSign
+Procreate
+CapCut
+Picsart
+VSCO
+Tailscale
+Readwise Reader | readwise
+Medium | medium | =
+Substack
+Patreon
+X | twitter, x premium | id:333903271
+Reddit
+Snapchat | snapchat
+Telegram
+Tumblr
+Loom | loom | =
+Otter Transcribe Voice Notes | otter | =
+
+# Security and VPN
+1Password
+Bitwarden
+LastPass
+Dashlane
+NordVPN
+NordPass
+ExpressVPN
+Surfshark
+Mullvad VPN | mullvad
+Proton VPN
+Encrypted Email Proton Mail | proton, protonmail | id:979659905
+Proton Pass
+VPN by Private Internet Access | private internet access | id:955626407
+Norton 360 | norton
+McAfee
+Malwarebytes
+LifeLock
+Aura Security | aura | =
+Backblaze
+IDrive
+pCloud
+MEGA | mega | =
+
+# Phone and internet
+T-Life | t mobile, tmobile | id:1111876388
+My Verizon | verizon
+AT&T | at t | id:309172177
+Xfinity | xfinity, comcast
+My Spectrum | spectrum | id:942608209 =
+Mint Mobile
+Visible mobile | visible | =
+myCricket App | cricket wireless
+Boost Mobile
+Cox App by Spectrum | cox | =
+Optimum | optimum | =
+gFiber | google fiber, gfiber
+Starlink
+Vodafone
+Rogers | rogers | =
+
+# News and reading
+NYTimes | new york times, nytimes, nyt | id:284862083
+NYT Cooking
+NYT Games | nyt games
+Washington Post
+WSJ | wall street journal, wsj | id:364387007
+The Athletic
+The Economist | economist
+Financial Times
+Bloomberg
+The Guardian
+The Atlantic
+The New Yorker | new yorker
+WIRED | wired | =
+LA Times | la times, los angeles times
+The Boston Globe | boston globe
+The Information
+Apple News | apple news | id:1066498020
+Kobo Books | kobo
+Libby
+
+# Health, sport and learning
+Strava
+Peloton
+Apple Fitness | apple fitness | id:1208224953
+Fitbit | fitbit | id:462638897
+WHOOP
+Oura
+Garmin Connect | garmin
+AllTrails
+MyFitnessPal
+Noom
+WeightWatchers | weightwatchers, weight watchers, ww
+Headspace
+Calm | calm | =
+Planet Fitness
+Equinox+ | equinox | =
+LA Fitness
+24GO by 24 Hour Fitness | 24 hour fitness
+AF App | anytime fitness
+ClassPass
+Orangetheory
+Crunch Fitness | crunch fitness
+Gold's Gym
+Nike Training Club | nike
+Zwift
+TrainingPeaks
+Strong Workout Tracker | strong | =
+Fitbod
+Flo Cycle | flo | id:1038369065 =
+BetterHelp
+Talkspace
+Duolingo
+Babbel
+Rosetta Stone
+Coursera
+Udemy
+Skillshare
+MasterClass
+Brilliant | brilliant | =
+Khan Academy
+Codecademy
+Chegg
+Quizlet
+
+# Games
+PlayStation App | playstation, ps plus
+Nintendo Switch App | nintendo
+Steam Mobile | steam | =
+Roblox
+Minecraft
+Fortnite
+Pokémon GO | pokemon go, pokémon go | id:1094591345
+Chess.com | chess com
+Battle.net | world of warcraft, battle net | id:1241040030
+
+# Shopping, food and getting around
+Uber | uber, uber one
+Uber Eats
+Lyft
+DoorDash | doordash, dashpass
+Instacart
+Grubhub
+Postmates
+HelloFresh
+Blue Apron
+Factor_ Prepared Meal Delivery | factor | =
+Thrive Market
+Walmart | walmart
+Target | target, target circle | =
+Costco
+Sam's Club | sam s club
+BJs Wholesale Club | bjs, bj s
+Chewy
+BARK BarkBox | barkbox
+Best Buy
+The Home Depot | home depot | id:342527639
+IKEA
+Starbucks
+Chipotle
+Panera Bread | panera
+Kroger
+Whole Foods Market | whole foods
+Etsy
+eBay
+Stitch Fix
+Rent the Runway
+Lime #RideGreen | lime | id:1199780189 =
+Citi Bike
+Zipcar
+Tesla | tesla, tesla premium connectivity | =
+Ford | fordpass | id:1095418609
+myChevrolet | onstar
+ParkMobile
+SpotHero
+AAA Mobile | aaa
+CLEAR Travel Day | clear | =
+Airbnb
+
+# Bills, insurance and money
+GEICO
+Progressive | progressive | =
+State Farm
+Allstate
+Liberty Mutual
+USAA
+Lemonade Insurance | lemonade
+Farmers Insurance
+Nationwide Mobile | nationwide
+Root Better car insurance | root insurance
+PG&E | pg e
+Con Edison | con edison, coned
+Duke Energy
+Dominion Energy
+FPL
+SoCalGas
+Southern California Edison | sce, southern california edison
+National Grid
+Xcel Energy
+ComEd | comed
+PSEG
+ADT+ | adt | id:1604464354
+SimpliSafe | simplisafe | id:555798051
+Arlo Secure | arlo
+Wyze | wyze | id:1288415553
+Rocket Money | rocket money | id:1130616675
+YNAB | ynab | id:1010865877
+Monarch Money | monarch, monarch money | id:1459319842 =
+Copilot Money | copilot money | id:1447330651
+Credit Karma | credit karma | id:519817714
+Experian | experian | id:1087101090
+PayPal | paypal | id:283646709
+Venmo | venmo | id:351727428
+Cash App | cash app | id:711923939
+Klarna | klarna | id:1115120118
+Affirm | affirm | id:967040652
+Afterpay | afterpay | id:1401019110
+Robinhood | robinhood | id:938003185
+Coinbase | coinbase | id:886427730
+Chase Mobile | chase | id:298867247
+American Express | american express, amex | id:362348516
+Capital One | capital one | id:407558537
+Bank of America | bank of america | id:284847138
+Citi Mobile | citi, citibank | id:301724680
+Wells Fargo | wells fargo | id:311548709
+Discover Mobile | discover | id:338010821 =
+SoFi | sofi | id:1191985736
+Rover | rover | id:547320928 =
+Care.com | care com
+Ancestry
+23andMe | 23andme | id:952516687
+Tinder | tinder | id:547702041
+Bumble | bumble | id:930441707 =
+Hinge | hinge | id:595287172 =
+Life360 | life360 | id:384830320
+Tile | tile | id:664939913 =
+AppleCare | applecare | id:1130498044

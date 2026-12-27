@@ -3,7 +3,8 @@ import PhotosUI
 import SwiftUI
 
 /// One purchase, front-page style: the amount as the headline, the details as
-/// ruled lines, the history beneath. The one next step it's waiting on sits in
+/// ruled lines, the history beneath. While it's a request it reads as one:
+/// who is asking, for what, in their words, and what a yes would leave. The one next step it's waiting on sits in
 /// a bar at the bottom; the rarer moves (refund, sleep on it, cancel, delete)
 /// are behind the toolbar's ellipsis; anything needing a figure or a word
 /// opens a half sheet. What is offered comes from the server (`can`).
@@ -69,7 +70,7 @@ struct PurchaseDetailScreen: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                masthead
+                if isRequest { request } else { masthead }
 
                 if item.state == .held { heldNote.padding(.top, 20) }
 
@@ -80,7 +81,7 @@ struct PurchaseDetailScreen: View {
                         .padding(.top, 12)
                 }
 
-                photos.padding(.top, 24)
+                if !isRequest || !hasPhoto { photos.padding(.top, 24) }
 
                 if item.sealed, let detail { sealedNote(detail).padding(.top, 20) }
 
@@ -103,7 +104,8 @@ struct PurchaseDetailScreen: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
         // The one next step this purchase is waiting on, within reach of a thumb.
-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .safeAreaBar(edge: .bottom, spacing: 0) { actionBar }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         // One bar at the bottom, not two: while it waits on you, the tabs step aside.
         .toolbar(hasNextStep ? .hidden : .automatic, for: .tabBar)
         .animation(.snappy(duration: 0.25), value: hasNextStep)
@@ -157,6 +159,102 @@ struct PurchaseDetailScreen: View {
         .onChange(of: pickedPhoto) { _, picked in Task { await upload(picked) } }
     }
 
+    // MARK: the request
+
+    private var isRequest: Bool { item.state == .pendingApproval }
+    private var hasPhoto: Bool { detail?.images.isEmpty == false }
+    private var isMine: Bool { item.requester.memberId == me.member.id }
+
+    private var request: some View {
+        VStack(spacing: 0) {
+            asker.padding(.top, 8)
+            if hasPhoto {
+                photos.padding(.top, 20)
+            } else {
+                ServiceMark(label: item.merchantName ?? item.itemName, emoji: item.category?.icon, symbol: "bag",
+                            tint: item.category?.color.map { Palette.tint($0) }, size: 84)
+                    .padding(.top, 28)
+            }
+            editableName {
+                Text(item.itemName)
+                    .font(Typeface.display(28, relativeTo: .title))
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top, 18)
+            SplitFigure(minor: item.amountMinor, currency: item.currency)
+            if let note = item.note, !note.isEmpty { quote(note).padding(.top, 14) }
+            if let detail, let effect = RequestEffect(detail) {
+                RequestEffectView(effect: effect, currency: item.currency).padding(.top, 24)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// "Bob asks for", and how long they've been waiting: amber once it's stale.
+    private var asker: some View {
+        let since = item.requestedAt ?? item.createdAt
+        let stale = Date.now.timeIntervalSince(since) > Double(me.workspace.staleAfterHours) * 3600
+        return VStack(spacing: 8) {
+            Text(String(item.requester.name.prefix(1)).uppercased())
+                .font(Typeface.display(18, relativeTo: .headline))
+                .foregroundStyle(Palette.paper)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(Palette.ink))
+                .accessibilityHidden(true)
+            Text(isMine ? "You're asking for" : "\(item.requester.name) is asking for")
+                .font(Typeface.body(17, .medium))
+                .foregroundStyle(Palette.ink)
+            Text(Self.waited(since))
+                .font(Typeface.body(14, stale ? .semibold : .regular))
+                .foregroundStyle(stale ? Palette.pending : Palette.ink3)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Asked today" · "Waiting since yesterday" · "Waiting 32 days".
+    private static func waited(_ since: Date) -> String {
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: since), to: cal.startOfDay(for: .now)).day ?? 0
+        return days <= 0 ? "Asked today" : days == 1 ? "Waiting since yesterday" : "Waiting \(days) days"
+    }
+
+    /// Their reason, in their words. Tapping edits it when it's yours to edit.
+    @ViewBuilder
+    private func quote(_ note: String) -> some View {
+        let words = Text("“\(note)”")
+            .font(Typeface.body(18))
+            .foregroundStyle(Palette.ink2)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+        if can.annotate {
+            Button {
+                noteDraft = note
+                editingNote = true
+            } label: { words }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit the note")
+        } else {
+            words
+        }
+    }
+
+    @ViewBuilder
+    private func editableName<L: View>(@ViewBuilder _ label: () -> L) -> some View {
+        if can.edit {
+            Button { editing = true } label: {
+                HStack(spacing: 8) {
+                    label()
+                    Image(systemName: "pencil").font(.system(size: 15)).foregroundStyle(Palette.ink4)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit the item and amount")
+        } else {
+            label()
+        }
+    }
+
     // MARK: masthead
 
     private var masthead: some View {
@@ -179,20 +277,7 @@ struct PurchaseDetailScreen: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                 }
-            Group {
-                if can.edit {
-                    Button { editing = true } label: {
-                        HStack(spacing: 8) {
-                            itemName
-                            Image(systemName: "pencil").font(.system(size: 15)).foregroundStyle(Palette.ink4)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Edit the item and amount")
-                } else {
-                    itemName
-                }
-            }
+            editableName { itemName }
             .padding(.top, 10)
             Text(byline)
                 .font(Typeface.body(15))
@@ -208,16 +293,10 @@ struct PurchaseDetailScreen: View {
             .multilineTextAlignment(.leading)
     }
 
-    /// The web's chip: the state's word, then how long it has waited and whether it's stale.
+    /// The web's chip: the state's word. A waiting request has its own heading instead.
     private var chip: some View {
         let color = Self.stateColor(item.state)
-        var text = Self.stateWord(item.state)
-        if item.state == .pendingApproval, let since = item.requestedAt {
-            if Date.now.timeIntervalSince(since) > Double(me.workspace.staleAfterHours) * 3600 { text += " · stale" }
-            let days = Int(Date.now.timeIntervalSince(since) / 86_400)
-            if days > 0 { text += " · \(days)d" }
-        }
-        return Text(text.uppercased())
+        return Text(Self.stateWord(item.state).uppercased())
             .font(Typeface.body(13, .semibold, relativeTo: .caption))
             .tracking(1.4)
             .foregroundStyle(color)
@@ -255,7 +334,9 @@ struct PurchaseDetailScreen: View {
                     .buttonStyle(.glass)
                     .tint(Palette.deny)
                     Button { Task { await decide(approve: true) } } label: {
+                        // Paper, not white: the green is light in dark mode, and white on it is too faint to read.
                         Label("Approve", systemImage: "checkmark").frame(maxWidth: .infinity)
+                            .foregroundStyle(Palette.paper)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(Palette.approve)
@@ -379,10 +460,18 @@ struct PurchaseDetailScreen: View {
         if let first = images.first, images.count == 1 {
             // One photo: shown whole, as the web shows it, with its controls on it.
             Button { viewing = first } label: {
-                AuthedImage(blobId: first.blobId)
-                    .aspectRatio(CGFloat(first.width) / CGFloat(max(first.height, 1)), contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: 460)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                Group {
+                    if isRequest {
+                        // Cropped, so what a yes would leave stays above the buttons. A tap shows it whole.
+                        Color.clear.frame(height: 190).overlay { AuthedImage(blobId: first.blobId) }
+                    } else {
+                        AuthedImage(blobId: first.blobId)
+                            .aspectRatio(CGFloat(first.width) / CGFloat(max(first.height, 1)), contentMode: .fit)
+                            .frame(maxWidth: .infinity, maxHeight: 460)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Photo. Double-tap to enlarge.")
@@ -463,7 +552,6 @@ struct PurchaseDetailScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             Overline(text: "Details").padding(.top, 28).padding(.bottom, 6)
             Rule()
-            detailRow("Requested by", item.requester.name)
             if can.annotate {
                 Button {
                     merchantDraft = item.merchantName ?? ""
@@ -486,7 +574,7 @@ struct PurchaseDetailScreen: View {
                     }
                 } label: { detailRow("Category", categoryText, editable: true) }
                 .buttonStyle(.plain)
-            } else {
+            } else if !isRequest || item.category != nil {
                 detailRow("Category", categoryText)
             }
             if let at = item.completedAt { detailRow("Date", Self.longDay(at)) }
@@ -496,7 +584,7 @@ struct PurchaseDetailScreen: View {
             if let detail, let final = detail.finalAmountMinor, final != detail.requestedAmountMinor {
                 detailRow("Asked for", Format.money(detail.requestedAmountMinor, item.currency))
             }
-            if let note = item.note, !note.isEmpty {
+            if let note = item.note, !note.isEmpty, !isRequest {
                 Button {
                     noteDraft = note
                     editingNote = true
@@ -513,7 +601,7 @@ struct PurchaseDetailScreen: View {
                 .buttonStyle(.plain)
                 .disabled(!can.annotate)
                 Rule()
-            } else if can.annotate {
+            } else if can.annotate, item.note?.isEmpty != false {
                 Button {
                     noteDraft = ""
                     editingNote = true

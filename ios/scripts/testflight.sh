@@ -17,6 +17,9 @@ cd "$(dirname "$0")/.."
 grep -q '^DEVELOPMENT_TEAM = [A-Z0-9]\{10\}' Config/Local.xcconfig 2>/dev/null \
   || { echo "Set DEVELOPMENT_TEAM in Config/Local.xcconfig (see Local.example.xcconfig)"; exit 1; }
 
+[[ -d Ledger/Resources/AppIcons.xcassets/AppIcons ]] \
+  || echo "Note: no service icons, so this build shows plain glyphs. From the repo root: bun ios/scripts/fetch-app-icons.ts"
+
 xcodegen
 AUTH=(-allowProvisioningUpdates)
 if [[ -n "${ASC_KEY_ID:-}" ]]; then

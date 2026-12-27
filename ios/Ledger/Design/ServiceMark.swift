@@ -1,21 +1,45 @@
 import SwiftUI
+import UIKit
 
-/// A service people pay for on a schedule, recognised by name. Matched on the
-/// phone against a bundled set, so no one else learns what a household pays for.
-nonisolated struct Brand: Sendable {
-    let name: String
-    let asset: String
-    let hex: UInt32
+/// A service recognised by its name in a charge. Matched on the phone against
+/// bundled sets, so no one else learns what a household pays for.
+nonisolated protocol NamedService: Sendable {
+    var name: String { get }
     /// An everyday word ("Medium", "Target"): only a match when it's the whole name.
-    let whole: Bool
+    var whole: Bool { get }
+    /// Longest name first, so "youtube music" wins over "youtube".
+    static var all: [Self] { get }
+}
 
+nonisolated extension NamedService {
     /// "Netflix (family plan)" → Netflix; "Notional" → nothing.
-    static func match(_ label: String) -> Brand? {
+    static func matches(_ label: String) -> [Self] {
         let words = label.lowercased()
             .split { !$0.isLetter && !$0.isNumber }
             .joined(separator: " ")
-        return all.first { $0.whole ? words == $0.name : " \(words) ".contains(" \($0.name) ") }
+        return all.filter { $0.whole ? words == $0.name : " \(words) ".contains(" \($0.name) ") }
     }
+}
+
+/// A service's current app icon. The artwork is fetched on the Mac before a
+/// build (scripts/fetch-app-icons.ts) and isn't in the repository, so a build
+/// without it finds no image here and falls back to `Brand`.
+nonisolated struct AppIcon: NamedService {
+    let name: String
+    let asset: String
+    let whole: Bool
+
+    static func image(for label: String) -> UIImage? {
+        matches(label).lazy.compactMap { UIImage(named: "AppIcons/\($0.asset)") }.first
+    }
+}
+
+/// A service's glyph and colour from Simple Icons, committed with the app.
+nonisolated struct Brand: NamedService {
+    let name: String
+    let asset: String
+    let hex: UInt32
+    let whole: Bool
 
     /// The glyph is black on a pale brand colour, white on the rest.
     var isPale: Bool {
@@ -34,8 +58,16 @@ struct ServiceMark: View {
     var size: CGFloat = 44
 
     var body: some View {
-        if let brand = Brand.match(label) {
-            let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        if let icon = AppIcon.image(for: label) {
+            Image(uiImage: icon)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
+                .accessibilityHidden(true)
+        } else if let brand = Brand.matches(label).first {
             shape
                 .fill(Color(UIColor(hex: brand.hex)))
                 .overlay {

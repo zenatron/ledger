@@ -209,6 +209,13 @@ nonisolated struct PurchaseDetail: Decodable, Sendable, Hashable {
         let name: String
         let balanceMinor: Int
     }
+    /// The budget it would count against if it were bought now; only while it's undecided.
+    struct Budget: Decodable, Sendable, Hashable {
+        let name: String
+        let period: String
+        let budgetMinor: Int
+        let spentMinor: Int
+    }
     let item: PurchaseItem
     let requestedAmountMinor: Int
     let approvedAmountMinor: Int?
@@ -224,10 +231,11 @@ nonisolated struct PurchaseDetail: Decodable, Sendable, Hashable {
     var parentId: String?
     var sealedFromNames: [String] = []
     var bucket: Bucket?
+    var budget: Budget?
 
     private enum Keys: String, CodingKey {
         case requestedAmountMinor, approvedAmountMinor, finalAmountMinor, approvers, isMine
-        case clearedAt, place, images, history, can, heldReady, parentId, sealedFromNames, bucket
+        case clearedAt, place, images, history, can, heldReady, parentId, sealedFromNames, bucket, budget
     }
 
     init(from decoder: Decoder) throws {
@@ -248,6 +256,7 @@ nonisolated struct PurchaseDetail: Decodable, Sendable, Hashable {
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
         sealedFromNames = try c.decodeIfPresent([String].self, forKey: .sealedFromNames) ?? []
         bucket = try c.decodeIfPresent(Bucket.self, forKey: .bucket)
+        budget = try c.decodeIfPresent(Budget.self, forKey: .budget)
     }
 }
 
