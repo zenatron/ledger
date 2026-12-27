@@ -10,7 +10,7 @@ final class RequestUITests: XCTestCase {
         app.launchArguments = ["-LedgerTab", "0"]
         app.launch()
 
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'pending'")).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'asked today' OR label CONTAINS ' · waiting '")).firstMatch
         guard row.waitForExistence(timeout: 10) else { throw XCTSkip("nothing is waiting on this member") }
         row.tap()
 

@@ -57,9 +57,29 @@ struct ServiceMark: View {
     var tint: Color? = nil
     var size: CGFloat = 44
 
+    private enum Mark { case icon(UIImage), glyph(Brand), none }
+
+    /// Rows ask on every pass while scrolling, and a name's answer never changes.
+    private static var marks: [String: Mark] = [:]
+
+    private static func mark(for label: String) -> Mark {
+        if let hit = marks[label] { return hit }
+        let mark: Mark = AppIcon.image(for: label).map { .icon($0) }
+            ?? Brand.matches(label).first.map { .glyph($0) } ?? .none
+        marks[label] = mark
+        return mark
+    }
+
+    /// The first of these names that has a mark (the shop, then the item), or the last.
+    static func known(_ names: String?...) -> String {
+        let names = names.compactMap { $0 }
+        return names.first { if case .none = mark(for: $0) { false } else { true } } ?? names.last ?? ""
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-        if let icon = AppIcon.image(for: label) {
+        switch Self.mark(for: label) {
+        case .icon(let icon):
             Image(uiImage: icon)
                 .resizable()
                 .scaledToFill()
@@ -67,7 +87,7 @@ struct ServiceMark: View {
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
                 .accessibilityHidden(true)
-        } else if let brand = Brand.matches(label).first {
+        case .glyph(let brand):
             shape
                 .fill(Color(UIColor(hex: brand.hex)))
                 .overlay {
@@ -80,7 +100,7 @@ struct ServiceMark: View {
                 .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
-        } else {
+        case .none:
             // Opaque behind the tint: tiles overlap on a calendar day.
             CategoryTile(emoji: emoji, symbol: symbol, size: size, tint: tint, symbolColor: tint)
                 .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Palette.surface))

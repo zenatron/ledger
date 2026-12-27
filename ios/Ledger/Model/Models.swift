@@ -61,6 +61,7 @@ nonisolated struct PurchaseItem: Codable, Sendable, Hashable, Identifiable {
     let merchantName: String?
     let placeLabel: String?
     let state: PurchaseState
+    /// Signed: a refund is already negative.
     let amountMinor: Int
     let currency: String
     let requester: Person

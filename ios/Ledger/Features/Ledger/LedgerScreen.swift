@@ -207,7 +207,7 @@ struct LedgerScreen: View {
             Section {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
-                        PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, waiting: true)
+                        PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .todo)
                     }
                     .navigationLinkIndicatorVisibility(.hidden)
                     .purchaseContextMenu(item, me: me, actions: menuActions)
@@ -249,13 +249,13 @@ struct LedgerScreen: View {
         switch entry {
         case .purchase(let item):
             NavigationLink(value: item) {
-                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, waiting: false)
+                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .day)
             }
             .navigationLinkIndicatorVisibility(.hidden)
             .purchaseContextMenu(item, me: me, actions: menuActions)
             .ledgerRowStyle()
         case .movement(let m):
-            MovementRow(movement: m).ledgerRowStyle()
+            MovementRow(movement: m, place: .day).ledgerRowStyle()
         }
     }
 
@@ -341,7 +341,7 @@ struct LedgerDay: Identifiable {
             switch entry {
             case .purchase(let p):
                 at = p.at
-                if p.state == .completed || p.state == .refunded { spent = p.isRefund ? -p.amountMinor : p.amountMinor }
+                if p.state == .completed || p.state == .refunded { spent = p.amountMinor }
             case .movement(let m):
                 at = m.at
             }

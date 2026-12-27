@@ -102,6 +102,7 @@ final class PurchaseDetailUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let refundRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Refund: \(name)")).firstMatch
         XCTAssertTrue(refundRow.waitForExistence(timeout: 10), "refund not in the ledger")
+        XCTAssertNotNil(refundRow.label.range(of: "[-−]\\$|\\$[-−]", options: .regularExpression), "refund not negative: \(refundRow.label)")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "purchase-refunded"

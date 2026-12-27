@@ -23,12 +23,12 @@ struct FilteredLedgerScreen: View {
                         switch entry {
                         case .purchase(let item):
                             NavigationLink(value: item) {
-                                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, waiting: false)
+                                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .list)
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
                             .purchaseContextMenu(item, me: me, actions: .init(show: onShow))
                         case .movement(let m):
-                            MovementRow(movement: m)
+                            MovementRow(movement: m, place: .list)
                         }
                     }
                     .ledgerRowStyle()
@@ -68,7 +68,7 @@ struct FilteredLedgerScreen: View {
     /// Sum of what's loaded so far — the whole slice once paging finishes.
     private var sum: Int {
         entries.reduce(0) { acc, e in
-            if case .purchase(let p) = e { return acc + (p.isRefund ? -p.amountMinor : p.amountMinor) }
+            if case .purchase(let p) = e { return acc + p.amountMinor }
             return acc
         }
     }

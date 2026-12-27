@@ -83,7 +83,7 @@ struct PurchasePreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                CategoryTile(emoji: item.category?.icon, size: 40)
+                PurchaseThumb(item: item, size: 40)
                 Spacer()
                 if let label = Format.stateLabel(item.state) {
                     Overline(text: label, color: Palette.pending)

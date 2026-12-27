@@ -171,7 +171,7 @@ struct PurchaseDetailScreen: View {
             if hasPhoto {
                 photos.padding(.top, 20)
             } else {
-                ServiceMark(label: item.merchantName ?? item.itemName, emoji: item.category?.icon, symbol: "bag",
+                ServiceMark(label: ServiceMark.known(item.merchantName, item.itemName), emoji: item.category?.icon, symbol: "bag",
                             tint: item.category?.color.map { Palette.tint($0) }, size: 84)
                     .padding(.top, 28)
             }
