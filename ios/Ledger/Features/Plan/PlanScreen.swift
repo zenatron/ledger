@@ -136,7 +136,7 @@ struct PlanScreen: View {
             .onChange(of: part) { Haptics.selection() }
             .sensoryFeedback(.success, trigger: changed)
             .navigationDestination(for: CalendarRoute.self) { _ in
-                CalendarScreen(me: me)
+                CalendarScreen(me: me, plan: page) { saved() }
             }
             .navigationDestination(for: LedgerFilter.self) { f in
                 FilteredLedgerScreen(filter: f, me: me) { path.append($0) }
@@ -305,8 +305,7 @@ struct PlanScreen: View {
             if rule.mine { sheet = .editRule(rule) }
         } label: {
             HStack(spacing: 14) {
-                CategoryTile(emoji: cat?.icon, symbol: "repeat", size: 44,
-                             tint: cat.map { Palette.tint($0.color) }, symbolColor: cat.map { Palette.tint($0.color) })
+                ServiceMark(label: rule.itemName, emoji: cat?.icon, tint: cat.map { Palette.tint($0.color) })
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(rule.itemName)
@@ -383,7 +382,7 @@ struct PlanScreen: View {
                     ForEach(r.past) { rule in
                         let cat = category(of: rule, r)
                         HStack(spacing: 14) {
-                            CategoryTile(emoji: cat?.icon, symbol: "repeat", size: 44)
+                            ServiceMark(label: rule.itemName, emoji: cat?.icon)
                                 .saturation(0)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(rule.itemName).font(Typeface.body(16)).foregroundStyle(Palette.ink2)

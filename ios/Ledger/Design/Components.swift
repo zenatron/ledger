@@ -156,6 +156,43 @@ struct HeroFigure: View {
     }
 }
 
+/// A figure standing alone on the canvas: the currency sign raised, the cents
+/// small and quiet, so the whole units are what's read across a room.
+struct SplitFigure: View {
+    let minor: Int
+    let currency: String
+    @ScaledMetric(relativeTo: .largeTitle) private var lift: CGFloat = 22
+
+    var body: some View {
+        Text(figure)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .contentTransition(.numericText(value: Double(minor)))
+            .accessibilityLabel(Format.money(minor, currency))
+    }
+
+    /// Styled by what each part is, not by position: "€" may trail, and yen has no cents.
+    private var figure: AttributedString {
+        var s = Format.parts(minor, currency)
+        for run in s.runs {
+            let range = run.range
+            if run.numberSymbol == .currency {
+                s[range].font = Typeface.display(34)
+                s[range].baselineOffset = lift
+                s[range].foregroundColor = Palette.ink
+            } else if run.numberSymbol == .decimalSeparator || run.numberPart == .fraction {
+                s[range].font = Typeface.display(34)
+                s[range].foregroundColor = Palette.ink3
+            } else {
+                s[range].font = Typeface.display(68)
+                s[range].foregroundColor = Palette.ink
+            }
+        }
+        return s
+    }
+}
+
 /// A whole split into its parts, side by side in each part's colour.
 struct Ribbon: View {
     struct Part: Identifiable {

@@ -20,6 +20,12 @@ enum Format {
         return f.string(from: value as NSDecimalNumber) ?? "\(minor)"
     }
 
+    /// The same figure with its parts marked (currency sign, cents), for setting them apart.
+    static func parts(_ minor: Int, _ currency: String) -> AttributedString {
+        let digits = formatter(currency).maximumFractionDigits
+        return (Decimal(minor) / pow(10, digits)).formatted(.currency(code: currency).attributed)
+    }
+
     /// "+$12.00", "−$4.50", "$0.00": a figure that is added to or taken from a total.
     static func signed(_ minor: Int, _ currency: String) -> String {
         (minor > 0 ? "+" : minor < 0 ? "−" : "") + money(abs(minor), currency)

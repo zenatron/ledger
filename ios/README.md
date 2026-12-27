@@ -148,8 +148,13 @@ Ledger/
   Networking/   API client, Keychain, sign-in flow
   Features/     Ledger, Activity, Plan, Income, Purchase, NewPurchase, SignIn, Settings, Shared
   Resources/    fonts (SIL OFL), asset catalog
-scripts/        icon generator, TestFlight upload
+scripts/        icon and brand-mark generators, TestFlight upload
 ```
+
+Known services (Netflix, Spotify, Notion…) show their own mark in Plan and the
+calendar. The glyphs are bundled from Simple Icons and matched by name on the
+phone, so no logo service learns what you pay for. To add one, edit the lists in
+`scripts/gen-brands.ts` and run it from the repo root (its header says how).
 
 Plan, the calendar and Income are served by the web pages' own loads and form
 actions (`src/lib/server/api/web-handlers.ts`), so their figures can't drift
