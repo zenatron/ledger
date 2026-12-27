@@ -1,5 +1,5 @@
-"""The desk things: a walnut approval stamp, statements in a chrome clip, and
-a few stacks of coins.
+"""The desk things: a walnut approval stamp, statements in a chrome clip, a
+few stacks of coins, and the pay envelope, sealed and open.
 
 python objects.py <out> [names] [size] [samples]"""
 import os, random, sys
@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from studio import *
 
 out = sys.argv[1]
-want = sys.argv[2].split(',') if len(sys.argv) > 2 and sys.argv[2] else ['stamp', 'statements', 'stacks']
+want = sys.argv[2].split(',') if len(sys.argv) > 2 and sys.argv[2] else ['stamp', 'statements', 'stacks', 'envelope-sealed', 'envelope-open']
 size = int(sys.argv[3]) if len(sys.argv) > 3 else 560
 samples = int(sys.argv[4]) if len(sys.argv) > 4 else 160
 stage((0, 0, .8), 92, size, samples, aspect=1.0, elevation=22)
@@ -93,8 +93,38 @@ def stacks():
     return g
 
 
+def envelope(opened):
+    """A manila pay envelope, leaning back a little. Big and plain: it's seen at 44 points."""
+    g = group('envelope'); w, h, d = 1.9, 1.28, .16
+    paper, pb = material('manila', **{'Base Color': srgb('#E3B877'), 'Roughness': .62})
+    inner, _ = material('lining', **{'Base Color': srgb('#A87B42'), 'Roughness': .8})
+    wax, _ = material('wax', **{'Base Color': srgb('#A3271F'), 'Roughness': .3, 'Coat Weight': .7})
+    def sheet(pts, mat, thick=.022, bevel=.01):
+        me = bpy.data.meshes.new('sheet'); me.from_pydata(pts, [], [tuple(range(len(pts)))]); o = link(bpy.data.objects.new('sheet', me), mat, g)
+        s = o.modifiers.new('s', 'SOLIDIFY'); s.thickness = thick; s.offset = 0; b = o.modifiers.new('b', 'BEVEL'); b.width = bevel; b.segments = 3
+    x = w/2
+    sheet([(-x, d/2, 0), (x, d/2, 0), (x, d/2, h), (-x, d/2, h)], inner if opened else paper)
+    # The front dips in a shallow V where the flap would sit.
+    dip = .3 if opened else 0
+    sheet([(-x, -d/2, 0), (x, -d/2, 0), (x, -d/2, h), (0, -d/2-.03, h-dip), (-x, -d/2, h)], paper)
+    for s in (-1, 1): sheet([(s*x, -d/2, 0), (s*x, d/2, 0), (s*x, d/2, h), (s*x, -d/2, h)], paper)
+    if opened:
+        sheet([(-x, d/2, h), (x, d/2, h), (.12, d/2+.16, h+.72), (-.12, d/2+.16, h+.72)], inner)
+        for cx, cz, a, k in ((-.42, h+.02, .3, 1.5), (.44, h-.02, -.35, 1.5), (.02, h+.1, .08, 1.7)):
+            add_coin((cx, 0, cz), rot=(math.radians(84), a, 0), parent=g, scale=k)
+    else:
+        sheet([(-x, -d/2-.03, h), (x, -d/2-.03, h), (.14, -d/2-.07, h-.74), (-.14, -d/2-.07, h-.74)], paper)
+        o = lathe('seal', [(E, -.05), (.2, -.05), (.235, 0), (.2, .05), (.15, .05), (.14, .03), (E, .03)], closed=False); o.data.materials.append(wax); o.parent = g
+        o.location = (0, -d/2-.1, h-.68); o.rotation_euler = (math.radians(90), 0, 0)
+    g.rotation_euler = (math.radians(-10), 0, math.radians(-10)); g.location = (0, 0, .02)
+    return g
+
+
 groups = {n: globals()[n]() for n in ('stamp', 'statements', 'stacks')}
+groups |= {'envelope-sealed': envelope(False), 'envelope-open': envelope(True)}
 for n in want:
     for k, g in groups.items():
         for o in g.children_recursive: o.hide_render = k != n
-    shoot(f'{out}/{n}.png', foot=(.52, .235), pool=(.44, .13))
+    # The envelopes are only ever small, so they fill their frame.
+    small = n.startswith('envelope'); sc.camera.data.lens, sc.camera.data.shift_y = (135, .11) if small else (92, 0)
+    shoot(f'{out}/{n}.png', foot=(.5, .06) if small else (.52, .235), pool=(.46, .075) if small else (.44, .13))

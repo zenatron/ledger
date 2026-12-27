@@ -173,7 +173,7 @@ colour to the picker (every picture takes about three minutes on a recent Mac):
 
 ```bash
 uv venv --python 3.13 /tmp/render && uv pip install --python /tmp/render/bin/python bpy
-ios/scripts/render/all.sh /tmp/render/bin/python            # or just: ... pails, harmony, objects
+ios/scripts/render/all.sh /tmp/render/bin/python            # or just: ... pails, harmony, objects, stacks
 ```
 
 Plan, the calendar and Income are served by the web pages' own loads and form

@@ -110,52 +110,6 @@ extension View {
     }
 }
 
-/// The statement every money page opens on: an overline, one big figure, a
-/// line of context, and whatever the page draws under it. A faint wash of the
-/// page's colour in the top corner, as the web's HeroCard has.
-struct HeroCard<Content: View>: View {
-    let overline: String
-    var glow: Color = Palette.ink4
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Overline(text: overline)
-            content
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-            shape.fill(Palette.surface)
-                .overlay(
-                    RadialGradient(colors: [glow.opacity(0.16), .clear], center: .topTrailing,
-                                   startRadius: 0, endRadius: 280)
-                        .clipShape(shape))
-                .shadow(color: Palette.ink.opacity(0.06), radius: 14, y: 6)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.hairline))
-    }
-}
-
-/// The hero's big number, in the display face.
-struct HeroFigure: View {
-    let minor: Int
-    let currency: String
-    var color: Color = Palette.ink
-
-    var body: some View {
-        Text(Format.money(minor, currency))
-            .font(Typeface.display(48))
-            .monospacedDigit()
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .contentTransition(.numericText(value: Double(minor)))
-            .padding(.top, 6)
-    }
-}
-
 /// A figure standing alone on the canvas: the currency sign raised, the cents
 /// small and quiet, so the whole units are what's read across a room.
 struct SplitFigure: View {

@@ -1,17 +1,18 @@
 #!/bin/bash
 # Renders every object in the app into Resources/Objects.xcassets.
-# Usage: all.sh <python with bpy> [pails|harmony|objects ...]   (setup: see pails.py)
+# Usage: all.sh <python with bpy> [pails|harmony|objects|stacks ...]   (setup: see pails.py)
 # Colours match ColorSwatches.accents, levels match PailImage.levels.
 set -euo pipefail
 cd "$(dirname "$0")"
 py=$1; shift
-sets=${*:-pails harmony objects}
+sets=${*:-pails harmony objects stacks}
 out=$(mktemp -d)
 for s in $sets; do
 	case $s in
 	pails) a=(C9700A,FF375F,0D9E3A,0A84FF,BF5AF2,FF453A,1795A9,A0860C,B4472B,6E6A61 0,10,25,40,55,70,85,100 480 128) p=pail- ;;
 	harmony) a=("" 540 192) p=harmony- ;;
 	objects) a=("" 540 192) p= ;;
+	stacks) a=("" 360 192) p=stack- ;;
 	esac
 	"$py" $s.py "$out/$s" "${a[@]}" > "$out/$s.log" 2>&1 || { tail -20 "$out/$s.log"; exit 1; }
 	for f in "$out/$s"/*.png; do

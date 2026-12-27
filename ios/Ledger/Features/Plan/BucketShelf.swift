@@ -21,7 +21,9 @@ struct BucketShelf: View {
 
     var body: some View {
         let ordered = plan.buckets.filter { !$0.isAllowance } + plan.buckets.filter(\.isAllowance)
-        let monthly = plan.buckets.filter { $0.status == "active" }.reduce(0) { $0 + $1.monthlyMinor }
+        // A bucket at its goal stops being topped up, whatever its schedule says.
+        let monthly = plan.buckets.filter { b in b.status == "active" && b.goalCapMinor.map { $0 <= 0 || b.balanceMinor < $0 } ?? true }
+            .reduce(0) { $0 + $1.monthlyMinor }
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Buckets")
             if plan.buckets.isEmpty && archived.isEmpty && (plan.archivedMinor ?? 0) == 0 {
