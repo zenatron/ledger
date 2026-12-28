@@ -1,12 +1,23 @@
 import SwiftUI
 
-/// Approving, as it's done on paper: the stamp comes down, and lifts to leave
+/// What the stamp says.
+enum Verdict {
+    case approved, denied
+
+    var word: String { self == .approved ? "APPROVED" : "DENIED" }
+    var color: Color { self == .approved ? Palette.approve : Palette.deny }
+}
+
+/// Deciding, as it's done on paper: the stamp comes down, and lifts to leave
 /// its mark. Runs each time `trigger` goes up, once the server has agreed.
 struct ApprovalStamp: View {
     let trigger: Int
     /// Where the page's last line ends, in global coordinates. The mark goes on
     /// the clear paper below it, or as low as it fits when there isn't any.
     let contentEnd: CGFloat
+    var verdict = Verdict.approved
+    /// The ink has faded: whatever the page shows of the decision can take over.
+    var onDone: () -> Void = {}
 
     /// Half the mark's height, tilt included, and a little air.
     private static let reach: CGFloat = 92
@@ -32,7 +43,9 @@ struct ApprovalStamp: View {
     private func marks(at y: CGFloat) -> some View {
         ZStack {
             if inked {
-                InkMark().transition(.opacity)
+                StampMark(verdict: verdict)
+                    .background(RoundedRectangle(cornerRadius: 24).fill(Palette.paper.opacity(0.9)).blur(radius: 14))
+                    .transition(.opacity)
             }
             if showing {
                 Image("stamp")
@@ -48,7 +61,7 @@ struct ApprovalStamp: View {
 
     private func press() async {
         if still {
-            Haptics.success()
+            haptic()
             withAnimation(.easeOut(duration: 0.2)) { inked = true }
         } else {
             step = .away
@@ -58,7 +71,7 @@ struct ApprovalStamp: View {
             await withCheckedContinuation { landed in
                 withAnimation(.easeIn(duration: 0.24), completionCriteria: .logicallyComplete) { step = .down } completion: { landed.resume() }
             }
-            Haptics.success()
+            haptic()
             inked = true
             try? await Task.sleep(for: .milliseconds(170))
             withAnimation(.easeIn(duration: 0.34)) { step = .lifted }
@@ -67,21 +80,27 @@ struct ApprovalStamp: View {
         }
         try? await Task.sleep(for: .milliseconds(1300))
         withAnimation(.easeOut(duration: 0.45)) { inked = false }
+        onDone()
     }
+
+    private func haptic() { verdict == .approved ? Haptics.success() : Haptics.warning() }
 }
 
 /// What the rubber leaves: heavy where it bit, thin where it didn't.
-private struct InkMark: View {
+struct StampMark: View {
+    let verdict: Verdict
+    var date = Date.now
+
     var body: some View {
         VStack(spacing: 2) {
-            Text("APPROVED").font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 38)).tracking(2)
-            Text(Date.now.formatted(.dateTime.month(.abbreviated).day().year()).uppercased())
+            Text(verdict.word).font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 38)).tracking(2)
+            Text(date.formatted(.dateTime.month(.abbreviated).day().year()).uppercased())
                 .font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 15)).tracking(3)
         }
-        .foregroundStyle(Palette.approve)
+        .foregroundStyle(verdict.color)
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.approve, lineWidth: 5))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(verdict.color, lineWidth: 5))
         .mask {
             Canvas { ctx, size in
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -99,7 +118,7 @@ private struct InkMark: View {
             }
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 24).fill(Palette.paper.opacity(0.9)).blur(radius: 14))
         .rotationEffect(.degrees(-8))
+        .fixedSize()
     }
 }

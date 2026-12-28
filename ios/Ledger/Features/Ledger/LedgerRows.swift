@@ -107,6 +107,46 @@ struct PurchaseRow: View {
     }
 }
 
+/// A request as a slip of paper waiting on the desk for its stamp.
+struct DecisionSlip: View {
+    let item: PurchaseItem
+    let staleAfterHours: Int
+    var verdict: Verdict?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        PurchaseRow(item: item, staleAfterHours: staleAfterHours, place: .todo)
+            .padding(.horizontal, 12)
+            .padding(.top, 9)
+            .padding(.bottom, 13)
+            .background(SlipShape(tooth: 5).fill(Palette.surface).shadow(color: .black.opacity(0.12), radius: 4, y: 2))
+            .overlay {
+                if let verdict {
+                    StampMark(verdict: verdict)
+                        .scaleEffect(0.55)
+                        .transition(still ? .opacity : .scale(scale: 1.7).combined(with: .opacity))
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+/// Slips sit apart on the desk; ordinary rows are ruled.
+struct TodoRowStyle: ViewModifier {
+    let slip: Bool
+
+    func body(content: Content) -> some View {
+        if slip {
+            content
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        } else {
+            content.ledgerRowStyle()
+        }
+    }
+}
+
 /// The row's picture: the purchase's photo, cropped from the top where a
 /// receipt or product shot carries its identifying part; else the shop's or
 /// service's own icon, its category's emoji, or a plain bag. A refund dims
