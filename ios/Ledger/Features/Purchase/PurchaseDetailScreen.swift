@@ -99,7 +99,7 @@ struct PurchaseDetailScreen: View {
             .padding(.bottom, 40)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
         // The one next step this purchase is waiting on, within reach of a thumb.
         .safeAreaBar(edge: .bottom, spacing: 0) { actionBar }
         .scrollEdgeEffectStyle(.soft, for: .bottom)

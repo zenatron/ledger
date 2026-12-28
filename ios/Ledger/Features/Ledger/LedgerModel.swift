@@ -24,13 +24,15 @@ final class LedgerModel {
 
     private let pageSize = 50
 
-    func load(_ api: APIClient, session: Session) async {
+    /// `settled` runs between the answer arriving and the page changing.
+    func load(_ api: APIClient, session: Session, settled: () async -> Void = {}) async {
         let query = search.trimmingCharacters(in: .whitespaces)
         let filters = tokenItems
         do {
             async let page: LedgerPage = api.get("ledger", query: Self.query(query, offset: 0, limit: pageSize) + filters)
             async let sts: SafeToSpend = api.get("safe-to-spend")
             let (p, s) = try await (page, sts)
+            await settled()
             // A slower, older search must not overwrite a newer one.
             guard query == search.trimmingCharacters(in: .whitespaces), filters == tokenItems else { return }
             sections = p.sections

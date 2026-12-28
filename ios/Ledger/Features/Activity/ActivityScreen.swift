@@ -73,7 +73,7 @@ struct ActivityScreen: View {
             .paperBackground()
             .navigationTitle("Activity")
             .navigationSubtitle(me.workspace.name)
-            .refreshable { await load() }
+            .pullToRefresh { _ in await load() }
             .task(id: query) { await load() }
             .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
             .onChange(of: query) { slot = nil; picked = nil }

@@ -28,7 +28,7 @@ struct ImportScreen: View {
         .navigationTitle(page?.import.filename ?? "Statement")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
         .sensoryFeedback(.success, trigger: changed)
         .toolbar {
             if page?.import.synced == false {

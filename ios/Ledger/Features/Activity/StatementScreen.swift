@@ -65,7 +65,7 @@ struct StatementScreen: View {
         }
         .task(id: month) { await load() }
         .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
     }
 
     private func step(_ to: String?, enabled: Bool?) {

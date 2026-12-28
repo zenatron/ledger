@@ -41,7 +41,7 @@ struct IncomeScreen: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
             }
-            .refreshable { await load() }
+            .pullToRefresh { _ in await load() }
             .task { await load() }
             .onChange(of: Push.shared.arrivals) { Task { await load() } }
             .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }

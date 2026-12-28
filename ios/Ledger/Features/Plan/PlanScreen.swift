@@ -87,7 +87,7 @@ struct PlanScreen: View {
                     }
                 }
             }
-            .refreshable {
+            .pullToRefresh { _ in
                 changed += 1
                 await load()
             }

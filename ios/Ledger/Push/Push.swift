@@ -150,29 +150,41 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     // Foreground: show it anyway (it's usually someone else's request), and refresh.
+    //
+    // Both answer through the completion handler, on the main actor. UIKit takes
+    // that call as its cue to photograph the app and aborts if it comes from another
+    // thread, which is where Swift finishes the `async` versions of these methods:
+    // tapping a notification crashed the app.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        await MainActor.run { Push.shared.noteArrival() }
-        return [.banner, .list, .sound]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        Task { @MainActor in
+            Push.shared.noteArrival()
+            completionHandler([.banner, .list, .sound])
+        }
     }
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
-        let info = response.notification.request.content.userInfo
-        guard let purchaseId = info["purchaseId"] as? String else { return }
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        let purchaseId = response.notification.request.content.userInfo["purchaseId"] as? String
         let action = response.actionIdentifier
         let reason = (response as? UNTextInputNotificationResponse)?.userText
-        switch action {
-        case Push.approveAction:
-            await Push.shared.decide(purchaseId: purchaseId, approve: true, reason: nil)
-        case Push.denyAction:
-            await Push.shared.decide(purchaseId: purchaseId, approve: false, reason: reason)
-        case UNNotificationDefaultActionIdentifier:
-            await MainActor.run { Push.shared.pendingPurchaseId = purchaseId }
-        default:
-            break
+        Task { @MainActor in
+            defer { completionHandler() }
+            guard let purchaseId else { return }
+            switch action {
+            case Push.approveAction:
+                await Push.shared.decide(purchaseId: purchaseId, approve: true, reason: nil)
+            case Push.denyAction:
+                await Push.shared.decide(purchaseId: purchaseId, approve: false, reason: reason)
+            case UNNotificationDefaultActionIdentifier:
+                Push.shared.pendingPurchaseId = purchaseId
+            default:
+                break
+            }
         }
     }
 }
@@ -182,10 +194,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     static let newPurchase = "sh.pvi.ledger.new"
 
-    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem) async -> Bool {
-        guard shortcutItem.type == Self.newPurchase else { return false }
-        Push.shared.pendingCompose = true
-        return true
+    // Not the `async` version, for the reason given at the notification handlers.
+    func windowScene(
+        _ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let ours = shortcutItem.type == Self.newPurchase
+        if ours { Push.shared.pendingCompose = true }
+        completionHandler(ours)
     }
 
     /// iOS photographs the app as it goes to the background, keeps the picture on

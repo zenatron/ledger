@@ -75,7 +75,8 @@ struct SafeToSpendCard: View {
             .padding(14)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // Not .plain, which fades what's pressed and lets you see behind the shutters.
+        .buttonStyle(SolidPressStyle())
         .accessibilityLabel(!revealed ? "Safe to spend, hidden. Double-tap to reveal."
             : "Safe to spend, \(sts.map { Format.money($0.freeMinor, $0.currency) } ?? "")")
         .accessibilityHint(revealed ? (expanded ? "Hides the breakdown" : "Shows how this is calculated") : "")
@@ -279,6 +280,15 @@ struct SafeToSpendCard: View {
         }
         .font(Typeface.body(15))
         .padding(.vertical, 3)
+    }
+}
+
+/// Pressed, it darkens a touch and stays solid.
+private struct SolidPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .compositingGroup()
+            .brightness(configuration.isPressed ? -0.05 : 0)
     }
 }
 

@@ -26,7 +26,7 @@ struct BankSyncScreen: View {
         .navigationTitle("Bank sync")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
         .sheet(isPresented: $connecting) { ConnectBankSheet { Task { await load() } } }
         .sheet(item: $enabling) { a in
             if let p = page {

@@ -58,7 +58,7 @@ struct FilteredLedgerScreen: View {
         .navigationTitle(filter.title)
         .navigationBarTitleDisplayMode(.large)
         .task { if !loaded { await load(more: false) } }
-        .refreshable { await load(more: false) }
+        .pullToRefresh { _ in await load(more: false) }
     }
 
     private var totalSlip: some View {

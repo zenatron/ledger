@@ -14,6 +14,9 @@ struct TillCounter: View {
     @ScaledMetric(relativeTo: .largeTitle) private var scaled: CGFloat = 56
     /// What the drums last showed, so they're still there as the shutters come down.
     @State private var last: Parts?
+    /// The shutters are all the way down. The drums are blank then, so nothing that
+    /// sees behind a shutter (a press, a preview, a screenshot) finds a figure there.
+    @State private var shut = true
 
     private static let slots = 6
 
@@ -41,12 +44,13 @@ struct TillCounter: View {
         let height = min(scaled, 84)
         let parts = figure.map(Parts.init) ?? last
         let hidden = figure == nil
-        let count = max(Self.slots, hidden ? 0 : parts?.digits.count ?? 0)
+        let blank = hidden && shut
+        let count = max(Self.slots, blank ? 0 : parts?.digits.count ?? 0)
         let pad = count - (parts?.digits.count ?? 0)
-        let marks = hidden ? [:] : parts?.marks ?? [:]
+        let marks = blank ? [:] : parts?.marks ?? [:]
         GeometryReader { geo in
-            let lead = hidden ? symbol : parts?.lead ?? symbol
-            let trail = hidden ? "" : parts?.trail ?? ""
+            let lead = blank ? symbol : parts?.lead ?? symbol
+            let trail = blank ? "" : parts?.trail ?? ""
             let plate = { (s: String) in s.isEmpty ? 0 : max(height * 0.44, CGFloat(s.count) * height * 0.3) }
             let gap: CGFloat = 2
             let fixed = plate(lead) + plate(trail) + CGFloat(marks.count) * (height * 0.17) + gap * CGFloat(count + 1)
@@ -57,7 +61,7 @@ struct TillCounter: View {
                 ForEach(-count..<0, id: \.self) { key in
                     let slot = count + key
                     let i = slot - pad
-                    let digit: Int? = hidden && i < 0 ? 0 : i >= 0 && i < (parts?.digits.count ?? 0) ? parts?.digits[i] : nil
+                    let digit: Int? = blank ? nil : i >= 0 && i < (parts?.digits.count ?? 0) ? parts?.digits[i] : nil
                     Drum(digit: digit, turn: hidden && !still ? 3 + slot % 4 : 0, width: width, height: height, negative: negative && !hidden)
                         // Only showing turns them. Hiding leaves the figure standing until the shutter is down,
                         // so no other number is ever seen on the way.
@@ -89,6 +93,14 @@ struct TillCounter: View {
         .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
         .accessibilityHidden(true)
         .onChange(of: figure, initial: true) { _, new in if let new { last = Parts(new) } }
+        .task(id: figure == nil) {
+            if figure == nil {
+                if !shut { try? await Task.sleep(for: .milliseconds(320)) }
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.15)) { shut = true; last = nil } }
+            } else {
+                shut = false
+            }
+        }
     }
 
     /// The currency and any minus sign, stamped on a fixed brass plate.

@@ -18,6 +18,9 @@ struct LedgerScreen: View {
             List {
                 if model.search.isEmpty && model.tokens.isEmpty {
                     SafeToSpendCard(sts: model.safeToSpend)
+                        // The row grows after its content does, and centres what doesn't fit yet:
+                        // held to the top, the slip feeds out and the till stays where it is.
+                        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -92,9 +95,9 @@ struct LedgerScreen: View {
             .environment(\.defaultMinListRowHeight, 0)
             .paperBackground()
             .navigationTitle("Ledger")
-            .navigationSubtitle(model.loaded
-                ? "\(me.workspace.name) · \(model.total) \(model.total == 1 ? "item" : "items")"
-                : me.workspace.name)
+            // One size of title: a large one that comes and goes moves the search bar with it.
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationSubtitle(me.workspace.name)
             .searchable(text: $model.search, editableTokens: $model.tokens,
                         placement: .navigationBarDrawer(displayMode: .always), prompt: "Search the ledger…") { $token in
                 Label(token.label, systemImage: token.symbol)
@@ -151,8 +154,8 @@ struct LedgerScreen: View {
                 guard !Task.isCancelled, let api = session.api else { return }
                 await model.load(api, session: session)
             }
-            .refreshable {
-                if let api = session.api { await model.load(api, session: session) }
+            .pullToRefresh { touch in
+                if let api = session.api { await model.load(api, session: session) { await touch.released() } }
             }
             .sheet(isPresented: $showSettings) { SettingsSheet(me: me) }
             .alert("Deny this request?", isPresented: Binding(

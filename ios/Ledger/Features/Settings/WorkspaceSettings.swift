@@ -46,7 +46,7 @@ struct MembersScreen: View {
             MemberEditSheet(memberId: box.id, currency: page?.currency ?? "USD") { Task { await load() } }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
     }
 
     /// Everyone's badge, two to a row, or one when the type is very large.

@@ -35,7 +35,7 @@ struct ReconcileScreen: View {
             }
             #endif
         }
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
         .onChange(of: Connectivity.shared.reconnects) { Task { await load() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf, .commaSeparatedText, .plainText]) { result in
             if case .success(let url) = result { importing = url }

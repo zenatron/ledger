@@ -28,7 +28,7 @@ struct SecurityLogScreen: View {
         .navigationTitle("Security log")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .refreshable { await load() }
+        .pullToRefresh { _ in await load() }
     }
 
     /// The page, stitched into its leather down the left.
