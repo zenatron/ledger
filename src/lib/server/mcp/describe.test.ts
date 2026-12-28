@@ -130,7 +130,6 @@ describe('cards say what will happen', () => {
 			rule_id: h.ids.rule,
 			amount: '18',
 			freq: 'weekly',
-			weekdays: ['mon'],
 			weekdays: ['fri']
 		});
 		expect(value(c.lines, 'Amount')).toBe('$15.00 → $18.00');
