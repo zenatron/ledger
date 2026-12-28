@@ -65,55 +65,17 @@ struct ReconcileScreen: View {
 
     @ViewBuilder
     private func content(_ p: ReconcilePage) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Import a CSV or PDF from your bank and check it against what's recorded here. Nothing is created, edited or deleted. Importing only marks what has cleared. A PDF is read on this phone; only the dates, amounts and descriptions are sent.")
-                .font(Typeface.body(14))
-                .foregroundStyle(Palette.ink2)
-
-            Button { picking = true } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 18))
-                        .foregroundStyle(accent)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(accent.opacity(0.16)))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Import a statement").font(Typeface.body(17, .semibold)).foregroundStyle(Palette.ink)
-                        Text("A CSV or PDF from your bank").font(Typeface.body(14)).foregroundStyle(Palette.ink3)
-                    }
-                    Spacer()
-                }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.surface))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline))
-            }
-            .buttonStyle(.plain)
-
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Cards", count: p.accounts.isEmpty ? nil : p.accounts.count) {
-                    Button { addingCard = true } label: {
-                        Label("Card", systemImage: "plus").font(Typeface.body(15, .medium)).foregroundStyle(accent)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, p.accounts.isEmpty ? 0 : 8)
-                }
-                Text(p.accounts.isEmpty ? "Name your cards so a statement is matched only against purchases on that card."
-                                        : p.accounts.map { [$0.name, $0.last4.map { "··\($0)" }].compactMap { $0 }.joined(separator: " ") }.joined(separator: " · "))
-                    .font(Typeface.body(13))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.horizontal, 4)
-            }
+        VStack(alignment: .leading, spacing: 26) {
+            feed(first: p.imports.isEmpty)
 
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
 
-            if p.imports.isEmpty {
-                EmptyCard(art: "statements", title: "No statements yet",
-                          text: "Most banks export a CSV from their transactions page, and a PDF statement works too. Import one and Ledger will match it against what's recorded here.")
-            } else {
+            if !p.imports.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader(title: "Statements", count: p.imports.count)
-                    CardStack {
-                        ForEach(p.imports) { i in
+                    VStack(spacing: 0) {
+                        ForEach(Array(p.imports.enumerated()), id: \.element.id) { n, i in
+                            if n > 0 { Rule().padding(.horizontal, 16) }
                             Button { route = ImportRoute(id: i.id) } label: { importRow(i) }
                                 .buttonStyle(RowPressStyle())
                                 .contextMenu {
@@ -121,31 +83,101 @@ struct ReconcileScreen: View {
                                 }
                         }
                     }
+                    .paperSheet()
                 }
             }
+
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: "Cards", count: p.accounts.isEmpty ? nil : p.accounts.count) {
+                    Button { addingCard = true } label: {
+                        Label("Card", systemImage: "plus").font(Typeface.body(15, .medium)).foregroundStyle(accent)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, p.accounts.isEmpty ? 0 : 8)
+                }
+                if p.accounts.isEmpty {
+                    Text("Name your cards so a statement is matched only against purchases on that card.")
+                        .font(Typeface.body(13)).foregroundStyle(Palette.ink3).padding(.horizontal, 4)
+                } else {
+                    FlowRow(spacing: 8, lineSpacing: 8) {
+                        ForEach(p.accounts) { a in
+                            Text([a.name, a.last4.map { "··\($0)" }].compactMap { $0 }.joined(separator: " "))
+                                .font(Typeface.body(14, .medium))
+                                .foregroundStyle(Palette.ink)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.hairlineStrong))
+                        }
+                    }
+                }
+            }
+
+            Text("Nothing is created, edited or deleted by importing. It only marks what has cleared. A PDF is read on this phone; only the dates, amounts and descriptions are sent.")
+                .font(Typeface.body(13))
+                .foregroundStyle(Palette.ink3)
+                .padding(.horizontal, 4)
         }
     }
 
-    private func importRow(_ i: ReconcilePage.Import) -> some View {
-        let done = i.lineCount > 0 && i.confirmedCount >= i.lineCount
-        return HStack(spacing: 14) {
-            Image(systemName: done ? "checkmark.seal.fill" : "doc.text")
-                .font(.system(size: 18))
-                .foregroundStyle(done ? Palette.approve : accent)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill((done ? Palette.approve : accent).opacity(0.14)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(i.filename).font(Typeface.body(16)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text(period(i)).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
-                Text("\(i.matchedCount) of \(i.lineCount) matched · \(i.confirmedCount) checked off")
-                    .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+    /// The statements in their clip: tap to feed one in.
+    private func feed(first: Bool) -> some View {
+        Button { picking = true } label: {
+            VStack(spacing: 10) {
+                Image("statements")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: first ? 240 : 170)
+                    .accessibilityHidden(true)
+                Text("Import a statement")
+                    .font(Typeface.body(17, .semibold, relativeTo: .headline))
+                    .foregroundStyle(Palette.paper)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 50)
+                    .background(Capsule().fill(Palette.ink))
+                Text(first ? "Most banks export a CSV from their transactions page, and a PDF statement works too. Ledger matches it against what's recorded here."
+                           : "A CSV or PDF from your bank")
+                    .font(Typeface.body(14))
+                    .foregroundStyle(Palette.ink3)
+                    .multilineTextAlignment(.center)
             }
-            Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink4)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .buttonStyle(RowPressStyle())
+    }
+
+    private func importRow(_ i: ReconcilePage.Import) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(i.filename).font(Typeface.body(16, .medium)).foregroundStyle(Palette.ink).lineLimit(2)
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink4)
+                    .accessibilityHidden(true)
+            }
+            Text(period(i)).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+            tally(i)
+            Text("\(i.matchedCount) of \(i.lineCount) matched · \(i.confirmedCount) checked off")
+                .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+        }
+        .padding(16)
         .contentShape(Rectangle())
+    }
+
+    /// A box a line, ticked for each one checked off.
+    @ViewBuilder
+    private func tally(_ i: ReconcilePage.Import) -> some View {
+        if i.lineCount > 30 {
+            Ribbon(parts: [.init(id: "done", color: Palette.ink2, minor: i.confirmedCount),
+                           .init(id: "left", color: Palette.surfaceHi, minor: max(0, i.lineCount - i.confirmedCount))], height: 8)
+        } else if i.lineCount > 0 {
+            FlowRow(spacing: 5, lineSpacing: 5) {
+                ForEach(0..<i.lineCount, id: \.self) { n in
+                    MarkBox(mark: n < i.confirmedCount ? .ticked : .waiting).scaleEffect(0.6).frame(width: 14, height: 14)
+                }
+            }
+            .padding(.vertical, 3)
+        }
     }
 
     private func period(_ i: ReconcilePage.Import) -> String {
@@ -227,11 +259,14 @@ struct ImportStatementSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     switch stage {
                     case .reading:
-                        ProgressView("Reading \(filename)…").frame(maxWidth: .infinity).padding(.top, 60)
+                        art(160)
+                        ProgressView("Reading \(filename)…").frame(maxWidth: .infinity)
                     case .review: review
                     case .scanned: scanned
                     case .mapping: mapper
                     case .failed:
+                        art(150).saturation(0.2).opacity(0.7)
+                        Text("Nothing was imported").font(Typeface.display(22)).foregroundStyle(Palette.ink)
                         Text(errorText ?? "That file couldn't be read.").font(Typeface.body(15)).foregroundStyle(Palette.deny)
                     }
                     if stage != .failed, let errorText {
@@ -276,25 +311,13 @@ struct ImportStatementSheet: View {
                      : "Read on this phone. \(rows.count) \(rows.count == 1 ? "transaction" : "transactions") found across \(pageCount) \(pageCount == 1 ? "page" : "pages")\(confidence == "low" ? ", though it didn't look much like a statement: check them" : "").")
                     .font(Typeface.body(14))
                     .foregroundStyle(modelRead || confidence == "low" ? Palette.pending : Palette.ink2)
-                CardStack {
-                    ForEach(Array(rows.prefix(8).enumerated()), id: \.offset) { _, r in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.description).font(Typeface.body(15)).foregroundStyle(Palette.ink).lineLimit(1)
-                                Text(r.date).font(Typeface.body(12)).foregroundStyle(Palette.ink3)
-                            }
-                            Spacer()
-                            Text(r.amount).font(Typeface.body(15, .medium)).monospacedDigit().foregroundStyle(Palette.ink)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                    }
-                }
+                printed(rows.prefix(8).map { ($0.date, $0.description, $0.amount) })
                 if rows.count > 8 {
                     Text("and \(rows.count - 8) more").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
                 }
             } else {
                 Text("A CSV export, read by the server as on the web.").font(Typeface.body(14)).foregroundStyle(Palette.ink2)
+                art(150)
             }
             cardPicker
             SubmitButton(title: "Import and match", busy: busy, enabled: format == "csv" || !rows.isEmpty) {
@@ -324,10 +347,13 @@ struct ImportStatementSheet: View {
             Text("Couldn't work out which columns are which. Point them out.")
                 .font(Typeface.body(15))
                 .foregroundStyle(Palette.ink2)
-            CardStack {
+            VStack(spacing: 0) {
                 columnPicker("Date", $dateCol)
+                Rule().padding(.horizontal, 16)
                 columnPicker("Amount", $amountCol)
+                Rule().padding(.horizontal, 16)
                 columnPicker("Description", $descriptionCol)
+                Rule().padding(.horizontal, 16)
                 HStack {
                     Text("Dates are").foregroundStyle(Palette.ink3)
                     Spacer()
@@ -341,11 +367,80 @@ struct ImportStatementSheet: View {
                 .font(Typeface.body(17))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
+                Rule().padding(.horizontal, 16)
                 SwitchRow(title: "Spending shows as positive", hint: "Flip the sign if your bank lists money out as positive numbers.", isOn: $invert)
+            }
+            .paperSheet()
+            if !sampleRows.isEmpty {
+                Overline(text: "Your first rows, read this way")
+                printed(sampleRows.map { r in
+                    (cell(r, dateCol), cell(r, descriptionCol), cell(r, amountCol))
+                })
             }
             cardPicker
             SubmitButton(title: "Import and match", busy: busy, enabled: true) { Task { await upload(explicit: true) } }
         }
+    }
+
+    /// The first rows under the header, to show what each choice picks out.
+    private var sampleRows: [[String]] {
+        csv.split(whereSeparator: \.isNewline).dropFirst().prefix(3).map { Self.cells(String($0)) }
+    }
+
+    /// A first guess from what's in the first rows, to be corrected: a date
+    /// has two separators in it, an amount is a number, the description is words.
+    private func guessColumns() {
+        let rows = sampleRows
+        func first(_ test: (String) -> Bool) -> Int? {
+            headers.indices.first { i in !rows.isEmpty && rows.allSatisfy { test(cell($0, i).trimmingCharacters(in: .whitespaces)) } }
+        }
+        func isDate(_ s: String) -> Bool { s.filter { "-/.".contains($0) }.count == 2 && s.allSatisfy { $0.isNumber || "-/.".contains($0) } }
+        func isAmount(_ s: String) -> Bool { !s.isEmpty && !isDate(s) && s.contains(where: \.isNumber) && s.allSatisfy { $0.isNumber || "-+.,() $€£".contains($0) } }
+        dateCol = first(isDate) ?? 0
+        amountCol = first(isAmount) ?? min(1, max(0, headers.count - 1))
+        descriptionCol = first { $0.contains(where: \.isLetter) } ?? min(2, max(0, headers.count - 1))
+        let parts = rows.map { cell($0, dateCol).split { "-/.".contains($0) }.compactMap { Int($0) } }
+        if parts.contains(where: { ($0.first ?? 0) > 31 }) { dateOrder = "YMD" }
+        else if parts.contains(where: { ($0.first ?? 0) > 12 }) { dateOrder = "DMY" }
+    }
+
+    private func cell(_ row: [String], _ i: Int) -> String { i < row.count ? row[i] : "" }
+
+    /// One CSV line, quotes honoured: enough for a preview.
+    private static func cells(_ line: String) -> [String] {
+        var out = [""], quoted = false
+        for c in line {
+            if c == "\"" { quoted.toggle() }
+            else if c == ",", !quoted { out.append("") }
+            else { out[out.count - 1].append(c) }
+        }
+        return out
+    }
+
+    /// Transactions as they'd print: date and description, the amount at the right.
+    private func printed(_ rows: [(String, String, String)]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                if i > 0 { Rule().padding(.horizontal, 16) }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.1).font(Typeface.body(15)).foregroundStyle(Palette.ink).lineLimit(1)
+                        Text(r.0).font(Typeface.body(12)).foregroundStyle(Palette.ink3)
+                    }
+                    Spacer()
+                    Text(r.2).font(Typeface.body(15, .medium)).monospacedDigit().foregroundStyle(Palette.ink)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+        }
+        .paperSheet()
+    }
+
+    private func art(_ height: CGFloat) -> some View {
+        Image("statements").resizable().scaledToFit().frame(height: height)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
     }
 
     private func columnPicker(_ label: String, _ value: Binding<Int>) -> some View {
@@ -451,9 +546,7 @@ struct ImportStatementSheet: View {
             if let m = error.formData(MappingNeeded.self), m.needsMapping == true {
                 headers = m.headers ?? []
                 if let c = m.csv { csv = c }
-                dateCol = 0
-                amountCol = min(1, max(0, headers.count - 1))
-                descriptionCol = min(2, max(0, headers.count - 1))
+                guessColumns()
                 errorText = nil
                 stage = .mapping
             } else {
