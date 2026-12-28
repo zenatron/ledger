@@ -1,17 +1,12 @@
 import SwiftUI
 
-/// Who paid for this window, and what it takes to make it fair.
+/// Who paid for this window, weighed on a balance, and what it takes to make it fair.
 struct PeopleSection: View {
     let activity: Activity
     @Binding var basis: String
     let onOpen: (Activity.MemberSlice) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
-
-    /// Members have no colours, so the ribbon is told apart by ink alone.
-    private static let shades = [
-        Palette.ink, Palette.ink3, Palette.hairlineStrong, Palette.ink2, Palette.ink4, Palette.surfaceHi,
-    ]
 
     private struct Person: Identifiable {
         let id: String
@@ -20,7 +15,6 @@ struct PeopleSection: View {
         /// Nil for someone who only appears in the settlement: nothing to open.
         let member: Activity.MemberSlice?
         let share: Activity.Share?
-        let shade: Color?
     }
 
     private var settlement: Activity.Settlement? {
@@ -28,21 +22,15 @@ struct PeopleSection: View {
         return basis == "income" ? both.income : both.equal
     }
 
-    private var spenders: [Activity.MemberSlice] {
-        activity.members.filter { $0.totalMinor > 0 }
-    }
-
     private var people: [Person] {
         let shares = settlement?.shares ?? []
-        let split = spenders.count > 1
         var out = activity.members.map { m in
             Person(id: m.memberId, name: m.name, paidMinor: m.totalMinor, member: m,
-                   share: shares.first { $0.memberId == m.memberId },
-                   shade: split ? spenders.firstIndex(of: m).map { Self.shades[$0 % Self.shades.count] } : nil)
+                   share: shares.first { $0.memberId == m.memberId })
         }
         out += shares
             .filter { s in !activity.members.contains { $0.memberId == s.memberId } }
-            .map { Person(id: $0.memberId, name: $0.name, paidMinor: $0.paidMinor, member: nil, share: $0, shade: nil) }
+            .map { Person(id: $0.memberId, name: $0.name, paidMinor: $0.paidMinor, member: nil, share: $0) }
         return out
     }
 
@@ -53,28 +41,68 @@ struct PeopleSection: View {
             VStack(alignment: .leading, spacing: 0) {
                 header.padding(.bottom, 12)
 
-                if spenders.count > 1 {
-                    Ribbon(parts: spenders.enumerated().map { i, m in
-                        Ribbon.Part(id: m.memberId, color: Self.shades[i % Self.shades.count], minor: m.totalMinor)
-                    })
-                    .padding(.bottom, 12)
+                if let settlement {
+                    scale(settlement)
+                    outcome(settlement).padding(.bottom, 16)
                 }
 
                 Rule()
                 ForEach(rows) { person in
                     if let member = person.member {
-                        Button { onOpen(member) } label: { row(person, split: spenders.count > 1) }
+                        Button { onOpen(member) } label: { row(person) }
                             .buttonStyle(RowPressStyle())
                             .accessibilityHint("Shows these purchases")
                     } else {
-                        row(person, split: spenders.count > 1)
+                        row(person)
                     }
                     Rule()
                 }
-
-                if let settlement { outcome(settlement) }
             }
         }
+    }
+
+    /// Each pan is weighed against its own fair share, so level means settled
+    /// however many people stand on either side.
+    private func scale(_ s: Activity.Settlement) -> some View {
+        let settled = s.transfers.isEmpty
+        let owing = settled ? [] : s.shares.filter { $0.owedMinor > 0 }
+        let owed = settled ? [] : s.shares.filter { $0.owedMinor < 0 }
+        func paidOfFair(_ shares: [Activity.Share]) -> Double {
+            let fair = shares.reduce(0) { $0 + $1.fairShareMinor }
+            return fair > 0 ? Double(shares.reduce(0) { $0 + $1.paidMinor }) / Double(fair) : 1
+        }
+        let light = paidOfFair(owing), heavy = paidOfFair(owed)
+        // Six coins is a fair share.
+        let left = settled ? 6 : min(9, max(0, Int((6 * light).rounded())))
+        let right = settled ? 6 : min(10, max(left + 1, Int((6 * heavy).rounded())))
+        let less = owing.map(\.name).formatted(.list(type: .and))
+        let more = owed.map(\.name).formatted(.list(type: .and))
+        return VStack(spacing: 4) {
+            BalanceScale(lean: settled ? 0 : 1 - light, leftCoins: left, rightCoins: right)
+                .frame(maxWidth: 440)
+            if !settled {
+                HStack(alignment: .top, spacing: 16) {
+                    pan(less, "paid less", Palette.pending)
+                    pan(more, "paid more", Palette.approve)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(settled ? "Balance scale, level" : "Balance scale. \(less) paid less than their share, \(more) paid more.")
+    }
+
+    private func pan(_ names: String, _ what: String, _ color: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(names)
+                .font(Typeface.body(15, .semibold))
+                .foregroundStyle(Palette.ink)
+            Text(what)
+                .font(Typeface.body(13, .medium, relativeTo: .footnote))
+                .foregroundStyle(color)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     private var header: some View {
@@ -92,7 +120,7 @@ struct PeopleSection: View {
     }
 
     private var title: some View {
-        SectionTitle("Who paid")
+        SectionTitle(settlement == nil ? "Who paid" : "Settle up")
     }
 
     private var basisLabel: String { basis == "income" ? "Split by income" : "Split evenly" }
@@ -110,15 +138,8 @@ struct PeopleSection: View {
         .accessibilityLabel("Fair share basis, \(basisLabel)")
     }
 
-    private func row(_ person: Person, split: Bool) -> some View {
+    private func row(_ person: Person) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if split {
-                Circle()
-                    .fill(person.shade ?? .clear)
-                    .frame(width: 10, height: 10)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                    .accessibilityHidden(true)
-            }
             VStack(alignment: .leading, spacing: 4) {
                 if typeSize.isAccessibilitySize {
                     stackedName(person)
@@ -186,15 +207,15 @@ struct PeopleSection: View {
     }
 
     private func outcome(_ s: Activity.Settlement) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 6) {
             if s.transfers.isEmpty {
                 Text("You're even.")
-                    .font(Typeface.body(18, .semibold))
+                    .font(Typeface.display(22, relativeTo: .title2))
                     .foregroundStyle(Palette.ink)
             }
             ForEach(s.transfers) { t in
                 let amount = Text(Format.money(t.amountMinor, activity.currency))
-                    .font(Typeface.body(18, .semibold))
+                    .font(Typeface.display(22, relativeTo: .title2))
                     .foregroundStyle(Palette.ink)
                 Text("\(t.fromName) pays \(t.toName) \(amount)")
                     .font(Typeface.body(18))
@@ -207,7 +228,8 @@ struct PeopleSection: View {
                 .foregroundStyle(Palette.ink3)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
         .padding(.top, 14)
     }
 

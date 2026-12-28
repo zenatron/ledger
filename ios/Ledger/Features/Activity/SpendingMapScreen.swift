@@ -185,7 +185,8 @@ struct MapCluster: Identifiable, Hashable {
     }
 }
 
-/// A spending bubble: area proportional to money, coloured by its top category.
+/// A brass and enamel marker: area proportional to money, enamelled in its top
+/// category's colour.
 struct Bubble: View {
     let cluster: MapCluster
     let maxTotal: Int
@@ -193,21 +194,22 @@ struct Bubble: View {
 
     var body: some View {
         let ratio = sqrt(Double(max(cluster.totalMinor, 0)) / Double(max(maxTotal, 1)))
-        let size = 38 + 50 * ratio
-        let tint = Palette.tint(cluster.color)
-        Circle()
-            .fill(tint.opacity(0.88))
-            .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1.5))
+        let size = 46 + 48 * ratio
+        Image("act-pin-\(renderTint(Palette.tint(cluster.color)))")
+            .resizable()
             .overlay {
                 Text(Self.short(cluster.totalMinor, currency))
-                    .font(Typeface.display(size > 60 ? 15 : 12))
+                    .font(Typeface.display(size > 68 ? 15 : 12))
                     .monospacedDigit()
                     .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 1, y: 1)
+                    .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .padding(4)
+                    .frame(width: size * 0.68)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .frame(width: size, height: size)
-            .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+            .shadow(color: .black.opacity(0.35), radius: 3, y: 4)
     }
 
     /// "$1.2k" on a small bubble rather than a truncated "$1,23…".
