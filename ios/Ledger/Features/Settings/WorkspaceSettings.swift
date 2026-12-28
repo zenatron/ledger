@@ -181,6 +181,7 @@ nonisolated struct MembersPage: Decodable, Sendable {
 
 struct CategoriesScreen: View {
     @Environment(Session.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.ledgerAccent) private var accent
     @State private var page: CategoriesPage?
     @State private var errorText: String?
@@ -198,6 +199,7 @@ struct CategoriesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if let p = page {
+                    let most = max(1, (p.custom + p.builtIn).map(\.purchases).max() ?? 1)
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Custom", count: p.custom.count)
                         if p.custom.isEmpty {
@@ -206,13 +208,16 @@ struct CategoriesScreen: View {
                                 .foregroundStyle(Palette.ink3)
                                 .padding(.horizontal, 4)
                         } else {
-                            CardStack(inset: 52) { ForEach(p.custom) { row($0, editable: p.isOwner) } }
+                            dividers(p.custom, most: most, editable: p.isOwner)
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Built-in", count: p.builtIn.count)
-                        CardStack(inset: 52) { ForEach(p.builtIn) { row($0, editable: false) } }
+                        dividers(p.builtIn, most: most, editable: false)
                     }
+                    Text("The thicker the stack, the more purchases are filed there.")
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Palette.ink3)
                     if !p.isOwner {
                         Text("Only an owner can add or change categories.")
                             .font(Typeface.body(13))
@@ -257,15 +262,51 @@ struct CategoriesScreen: View {
         }
     }
 
-    private func row(_ c: CategoriesPage.Category, editable: Bool) -> some View {
-        HStack(spacing: 14) {
-            Text(c.icon ?? "•").font(.system(size: 22)).frame(width: 32)
-            Text(c.name).font(Typeface.body(17)).foregroundStyle(Palette.ink)
-            Spacer()
-            Text("\(c.purchases)").font(Typeface.body(15)).monospacedDigit().foregroundStyle(Palette.ink3)
+    private func dividers(_ list: [CategoriesPage.Category], most: Int, editable: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .bottom),
+                                 count: textSize.isAccessibilitySize ? 1 : 2), spacing: 14) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, c in
+                divider(c, tab: [.leading, .center, .trailing][i % 3], most: most, editable: editable)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+    }
+
+    /// An index divider, with the cards filed behind it showing as its thickness.
+    private func divider(_ c: CategoriesPage.Category, tab: HorizontalAlignment, most: Int, editable: Bool) -> some View {
+        let cards = c.purchases == 0 ? 0 : max(1, Int((Double(c.purchases) / Double(most) * 9).rounded()))
+        let face = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(alignment: Alignment(horizontal: tab, vertical: .top).horizontal, spacing: 0) {
+            Text(c.icon ?? "•")
+                .font(.system(size: 22))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.horizontal, 14)
+                .padding(.top, 5)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Stock.manila))
+                .padding(.horizontal, 8)
+            VStack(spacing: 2) {
+                Text(c.name).font(Typeface.body(17, .medium)).foregroundStyle(Stock.ink).lineLimit(2)
+                Text(c.purchases == 1 ? "1 purchase" : "\(c.purchases) purchases")
+                    .font(Typeface.body(13)).monospacedDigit().foregroundStyle(Stock.faint)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(face.fill(Stock.manila))
+        }
+        .background(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                ForEach((0..<cards).reversed(), id: \.self) { k in
+                    face.fill(Palette.dynamic(0xFBF6EA, 0xC9BFA9))
+                        .overlay(face.strokeBorder(Color.black.opacity(0.22), lineWidth: 0.7))
+                        .frame(height: 30)
+                        .offset(y: CGFloat(k + 1) * 3.5)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .shadow(color: .black.opacity(0.1), radius: 4, y: 3)
+        .padding(.bottom, CGFloat(cards) * 3.5)
         .contentShape(Rectangle())
         .contextMenu {
             if editable {
@@ -400,111 +441,6 @@ nonisolated struct CategoriesPage: Decodable, Sendable {
     let builtIn: [Category]
     let custom: [Category]
     let isOwner: Bool
-}
-
-// MARK: security log
-
-struct SecurityLogScreen: View {
-    @Environment(Session.self) private var session
-    @State private var events: [SecurityEvent]?
-    @State private var errorText: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if let events {
-                    if events.isEmpty {
-                        Text("Nothing logged yet.").font(Typeface.body(15)).foregroundStyle(Palette.ink3)
-                    } else {
-                        ForEach(days(events), id: \.day) { day, list in
-                            Overline(text: day).padding(.horizontal, 4).padding(.top, 14)
-                            CardStack(inset: 60) { ForEach(list) { row($0) } }
-                        }
-                    }
-                } else if let errorText {
-                    Text(errorText).font(Typeface.body(16)).foregroundStyle(Palette.ink3)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                }
-            }
-            .padding(20)
-        }
-        .paperBackground()
-        .navigationTitle("Security log")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    /// Newest first, as they come, under the day each happened.
-    private func days(_ events: [SecurityEvent]) -> [(day: String, events: [SecurityEvent])] {
-        let cal = Calendar.current
-        var out: [(day: String, events: [SecurityEvent])] = []
-        for e in events {
-            let name = cal.isDateInToday(e.at) ? "Today" : cal.isDateInYesterday(e.at) ? "Yesterday"
-                : e.at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
-            if out.last?.day == name { out[out.count - 1].events.append(e) } else { out.append((name, [e])) }
-        }
-        return out
-    }
-
-    private func row(_ e: SecurityEvent) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Image(systemName: e.symbol)
-                .font(.system(size: 16))
-                .foregroundStyle(e.mismatch ? Palette.pending : Palette.ink3)
-                .frame(width: 30)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(e.text).font(Typeface.body(16)).foregroundStyle(Palette.ink)
-                Text([e.at.formatted(date: .omitted, time: .shortened), e.device, e.ip].compactMap { $0 }.joined(separator: " · "))
-                    .font(Typeface.body(13))
-                    .monospacedDigit()
-                    .foregroundStyle(e.mismatch ? Palette.pending : Palette.ink3)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func load() async {
-        guard let api = session.api else { return }
-        do {
-            let p: SecurityLogPage = try await api.get("security")
-            events = p.events
-        } catch {
-            session.handle(error)
-            errorText = error.localizedDescription
-        }
-    }
-}
-
-nonisolated struct SecurityLogPage: Decodable, Sendable {
-    let events: [SecurityEvent]
-}
-
-nonisolated struct SecurityEvent: Decodable, Sendable, Identifiable {
-    let id: String
-    let at: Date
-    let action: String
-    let text: String
-    let device: String?
-    let mismatch: Bool
-    let ip: String?
-
-    var symbol: String {
-        if mismatch { return "exclamationmark.triangle" }
-        return switch action.split(separator: ".").first {
-        case "auth", "session": "person.badge.key"
-        case "member", "invite": "person.2"
-        case "api_token": "key"
-        case "bank": "building.columns"
-        case "ntfy": "bell"
-        default: "slider.horizontal.3"
-        }
-    }
 }
 
 // MARK: appearance

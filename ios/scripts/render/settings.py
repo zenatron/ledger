@@ -365,9 +365,10 @@ def plate():
     g = group('plate')
     face = mat('plateface', '#D9A94F', .34, 1)
     prism(g, rounded(0, .8, 3.0, .96, .09), .1, face, 0, .045)
-    for x in (-1.33, 1.33):
-        disc(g, x, .8, .085, .04, dull, -.04, .02)
-        box(g, (.11, .012, .024), (x, -.045, .8), black, .004, (0, .7 if x < 0 else -.4, 0))
+    # A screw in each corner, inside the parts that never stretch.
+    for x, z, a in ((-1.32, 1.08, .7), (1.32, 1.08, -.4), (-1.32, .52, -.9), (1.32, .52, .3)):
+        disc(g, x, z, .07, .04, dull, -.04, .018)
+        box(g, (.09, .012, .02), (x, -.045, z), black, .004, (0, a, 0))
     return g
 
 

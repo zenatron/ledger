@@ -64,6 +64,8 @@ struct RubberStamp: View {
             .font(Typeface.display(13, relativeTo: .caption))
             .tracking(1.5)
             .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(color, lineWidth: 2))

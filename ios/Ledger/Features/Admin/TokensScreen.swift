@@ -12,6 +12,8 @@ struct TokensScreen: View {
     @State private var creating = false
     @State private var revoking: TokensPage.Token?
     @State private var secret: CreatedToken?
+    @State private var revoked: String?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ScrollView {
@@ -54,28 +56,7 @@ struct TokensScreen: View {
             if p.tokens.isEmpty {
                 Text("No tokens yet.").font(Typeface.body(15)).foregroundStyle(Palette.ink3)
             } else {
-                CardStack {
-                    ForEach(p.tokens) { t in
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(t.name).font(Typeface.body(17)).foregroundStyle(Palette.ink)
-                                Text("\(t.prefix)… · \(t.scopes.map(Self.label).joined(separator: ", "))")
-                                    .font(Typeface.body(13))
-                                    .foregroundStyle(Palette.ink3)
-                                Text([t.lastUsedAt.map { "used \($0.formatted(.relative(presentation: .named)))" } ?? "never used",
-                                      t.expiresAt.map { "expires \(Format.day($0))" }].compactMap { $0 }.joined(separator: " · "))
-                                    .font(Typeface.body(13))
-                                    .foregroundStyle(Palette.ink4)
-                            }
-                            Spacer()
-                            Button("Revoke") { revoking = t }
-                                .font(Typeface.body(15, .semibold))
-                                .foregroundStyle(Palette.deny)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                    }
-                }
+                rack(p.tokens)
             }
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
             VStack(alignment: .leading, spacing: 6) {
@@ -87,6 +68,77 @@ struct TokensScreen: View {
             }
             .padding(.top, 8)
         }
+    }
+
+    /// Every key that's out, hanging from the board by its tag.
+    private func rack(_ tokens: [TokensPage.Token]) -> some View {
+        VStack(spacing: 14) {
+            ForEach(tokens) { t in tag(t) }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(LinearGradient(colors: [Color(red: 0.47, green: 0.29, blue: 0.16), Color(red: 0.27, green: 0.15, blue: 0.08)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .shadow(color: .black.opacity(0.2), radius: 8, y: 5))
+    }
+
+    private func tag(_ t: TokensPage.Token) -> some View {
+        let gone = revoked == t.id
+        return HStack(alignment: .top, spacing: 10) {
+            // The eyelet, and the key that hangs from it until it's revoked.
+            VStack(spacing: 0) {
+                Circle()
+                    .fill(Color(red: 0.27, green: 0.15, blue: 0.08))
+                    .frame(width: 11, height: 11)
+                    .overlay(Circle().strokeBorder(Color(red: 0.8, green: 0.62, blue: 0.28), lineWidth: 2.5).padding(-2.5))
+                Rectangle().fill(Color(red: 0.66, green: 0.16, blue: 0.12)).frame(width: 1.5, height: 12)
+                Miniature(name: "key", size: 74)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: 34, height: 70)
+                    .padding(.top, -4)
+                    .opacity(gone ? 0 : 1)
+                    .offset(y: gone && !still ? 30 : 0)
+            }
+            .padding(.top, 8)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(t.name)
+                    .font(Typeface.body(18, .semibold))
+                    .foregroundStyle(Stock.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+                Text("\(t.prefix)…")
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(Stock.ink)
+                Text("Can: \(t.scopes.map(Self.label).joined(separator: ", "))")
+                    .font(Typeface.body(14))
+                    .foregroundStyle(Stock.faint)
+                Text([t.lastUsedAt.map { "Used \($0.formatted(.relative(presentation: .named)))" } ?? "Never used",
+                      t.expiresAt.map { "expires \(Format.day($0))" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(Typeface.body(13))
+                    .foregroundStyle(Stock.faint)
+                Button("Revoke") { revoking = t }
+                    .font(Typeface.body(15, .semibold))
+                    .foregroundStyle(Color(red: 0.66, green: 0.08, blue: 0.08))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, -10)
+                    .disabled(gone)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Stock.manila))
+        .opacity(gone ? 0.7 : 1)
+        .overlay {
+            if gone {
+                RubberStamp(text: "Revoked", color: Color(red: 0.66, green: 0.08, blue: 0.08))
+                    .scaleEffect(2)
+                    .transition(still ? .opacity : .scale(scale: 1.4).combined(with: .opacity))
+            }
+        }
+        .rotationEffect(.degrees(gone && !still ? 3 : 0))
     }
 
     static func label(_ scope: String) -> String {
@@ -115,7 +167,10 @@ struct TokensScreen: View {
         do {
             try await api.page("admin/tokens", "revoke", fields: ["tokenId": .one(t.id)])
             Haptics.warning()
+            withAnimation(.easeOut(duration: 0.2)) { revoked = t.id }
+            try? await Task.sleep(for: .seconds(1))
             await load()
+            revoked = nil
         } catch {
             session.handle(error)
             errorText = error.localizedDescription
@@ -220,17 +275,22 @@ private struct SecretSheet: View {
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                Miniature(name: "key", size: 190)
+                    .frame(height: 100)
+                    .frame(maxWidth: .infinity)
                 Text("Copy it now. It's shown this once, and can't be seen again.")
                     .font(Typeface.body(15))
                     .foregroundStyle(Palette.ink2)
                 Text(token.secret)
-                    .font(.system(size: 15, design: .monospaced))
-                    .foregroundStyle(Palette.ink)
+                    .font(.system(.body, design: .monospaced).weight(.medium))
+                    .foregroundStyle(Stock.ink)
                     .textSelection(.enabled)
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface2))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Stock.manila)
+                        .shadow(color: .black.opacity(0.14), radius: 5, y: 3))
                 Button {
                     UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: token.secret]],
                                                   options: [.expirationDate: Date.now.addingTimeInterval(120)])
@@ -238,9 +298,9 @@ private struct SecretSheet: View {
                     Haptics.success()
                 } label: { Text(copied ? "Copied (clears in 2 minutes)" : "Copy token") }
                     .buttonStyle(InkButtonStyle())
-                Spacer()
             }
             .padding(20)
+            }
             .paperBackground()
             .navigationTitle(token.name)
             .navigationBarTitleDisplayMode(.inline)

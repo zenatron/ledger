@@ -44,15 +44,10 @@ extension Error {
 /// settings from the app. Signing in again takes a few seconds.
 struct NeedsAdminView: View {
     @Environment(Session.self) private var session
-    @Environment(\.ledgerAccent) private var accent
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "key.horizontal")
-                .font(.system(size: 28))
-                .foregroundStyle(accent)
-                .frame(width: 64, height: 64)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(accent.opacity(0.16)))
+            Miniature(name: "lock", size: 110)
             Text("Sign in again to manage this here")
                 .font(Typeface.body(18, .semibold))
                 .foregroundStyle(Palette.ink)
@@ -101,14 +96,31 @@ struct NumberSetting: View {
     let range: ClosedRange<Int>
     var step = 1
     var unit: (Int) -> String = { "\($0)" }
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Stepper(value: $value, in: range, step: step) {
-                HStack {
+                let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
+                row {
                     Text(title).foregroundStyle(Palette.ink)
-                    Spacer()
-                    Text(unit(value)).foregroundStyle(Palette.ink2).monospacedDigit()
+                    if !textSize.isAccessibilitySize { Spacer() }
+                    // A counter's window: the drum turns as you step.
+                    Text(unit(value))
+                        .font(Typeface.display(16, relativeTo: .body))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                        .foregroundStyle(Color(red: 0.97, green: 0.94, blue: 0.86))
+                        .contentTransition(.numericText(value: Double(value)))
+                        .animation(still ? nil : .easeOut(duration: 0.15), value: value)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(white: 0.08), Color(red: 0.26, green: 0.21, blue: 0.16), Color(white: 0.1)],
+                                                 startPoint: .top, endPoint: .bottom)))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(red: 0.72, green: 0.55, blue: 0.25), lineWidth: 1.5))
                 }
                 .font(Typeface.body(17))
             }
