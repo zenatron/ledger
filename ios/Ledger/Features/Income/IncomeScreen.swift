@@ -40,12 +40,6 @@ struct IncomeScreen: View {
             .navigationSubtitle(me.workspace.name)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { composing = true } label: { Image(systemName: "plus") }
-                        .buttonStyle(.glassProminent)
-                        .accessibilityLabel("New income")
-                }
             }
             .refreshable { await load() }
             .task { await load() }
@@ -79,7 +73,8 @@ struct IncomeScreen: View {
 
         if p.entries.isEmpty {
             EmptyCard(art: "stacks", title: "No income yet",
-                      text: "Add a salary or a one-off and Safe to Spend starts counting it.")
+                      text: "Add a salary or a one-off and Safe to Spend starts counting it.",
+                      action: ("Add Income", { composing = true }))
         }
         if !monthly.isEmpty {
             VStack(spacing: 0) {
@@ -97,6 +92,15 @@ struct IncomeScreen: View {
                     .padding(.top, 20)
             }
             .frame(maxWidth: .infinity)
+        }
+        if !p.entries.isEmpty {
+            Button { composing = true } label: {
+                Label("Add Income", systemImage: "plus").font(Typeface.body(16, .semibold)).padding(.horizontal, 6)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)
+            .padding(.top, monthly.isEmpty ? 0 : -20)
         }
         if let plan {
             IncomeUses(monthlyMinor: total, currency: p.currency, plan: plan) { AppRoutes.shared.tab = 2 }

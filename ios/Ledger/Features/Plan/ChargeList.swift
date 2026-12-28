@@ -38,12 +38,17 @@ struct ChargeList: View {
     var body: some View {
         let paused = plan.rules.filter(\.paused)
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            let empty = plan.rules.isEmpty && plan.past.isEmpty
+            let ordered = plan.rules.count > 1
+            // The order drops below the total when the words need the room.
+            let large = typeSize.isAccessibilitySize
+            HStack(spacing: 10) {
                 SectionTitle("Charges")
                 Spacer()
-                if plan.rules.count > 1 { orderMenu }
+                if ordered && !large { orderMenu }
+                if !empty { Button(action: onAdd) { AddMark() }.addStyle("New charge") }
             }
-            if plan.rules.isEmpty && plan.past.isEmpty {
+            if empty {
                 EmptyCard(art: "statements", title: "No charges yet",
                           text: "Rent, subscriptions and bills that repeat, charged to the ledger on schedule.",
                           action: ("Add a Charge", onAdd))
@@ -55,6 +60,7 @@ struct ChargeList: View {
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 4)
                     .padding(.bottom, 14)
+                if ordered && large { orderMenu.padding(.bottom, 14) }
 
                 if order == .category {
                     byCategory

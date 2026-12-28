@@ -282,6 +282,25 @@ struct SectionTitle: View {
     }
 }
 
+/// The plus beside a section's title: adds to that section. The round button by
+/// the tab bar is only ever a new purchase, so this one stays plain glass.
+struct AddMark: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .frame(width: 30, height: 30)
+    }
+}
+
+extension View {
+    func addStyle(_ label: String) -> some View {
+        buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(label)
+    }
+}
+
 /// What a glass dropdown wears, as on the calendar.
 struct GlassMenuLabel: View {
     let text: String

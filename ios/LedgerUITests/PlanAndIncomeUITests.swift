@@ -44,16 +44,15 @@ final class PlanAndIncomeUITests: XCTestCase {
         b.tap()
     }
 
-    /// The + menu on Plan, then what to add.
-    private func addToPlan(_ item: String) {
-        let add = app.buttons["Add to plan"]
+    /// The + beside a section's title; Buckets offers a choice when an allowance could be set up too.
+    private func addToPlan(_ label: String, choosing item: String? = nil) {
+        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: add)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        center(add)
         add.tap()
+        guard let item else { return }
         let choice = app.buttons[item].firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 5), "missing \(item) in the + menu")
-        choice.tap()
+        if choice.waitForExistence(timeout: 3) { choice.tap() }
     }
 
     /// Into the middle of the screen: "hittable" is also true under the translucent bars.
@@ -130,7 +129,7 @@ final class PlanAndIncomeUITests: XCTestCase {
         launch("-LedgerTab", "3")
         clearLeftovers(menuItem: "Remove…", confirmLabel: "Remove")
         let name = "UITest bonus \(tag)"
-        let add = app.buttons["New income"]
+        let add = app.buttons["Add Income"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
 
@@ -158,7 +157,7 @@ final class PlanAndIncomeUITests: XCTestCase {
     func testRecurringCreatePauseEndRestartDelete() {
         launch("-LedgerTab", "2", "-LedgerPlan", "charges")
         let name = "UITest stream \(tag)"
-        addToPlan("Recurring Charge")
+        addToPlan("New charge")
 
         type(app.textFields["Amount"], "9.99")
         type(app.textFields["What is it? A streaming service…"], name)
@@ -222,7 +221,7 @@ final class PlanAndIncomeUITests: XCTestCase {
     }
 
     private func createBucket(_ name: String, amount: String) {
-        addToPlan("Bucket")
+        addToPlan("New bucket", choosing: "Bucket")
         type(app.textFields["Amount"], amount)
         type(app.textFields["What's it for? A trip, a rainy day…"], name + "\n")
         let onlyMe = app.buttons["Only me"]
@@ -253,7 +252,7 @@ final class PlanAndIncomeUITests: XCTestCase {
         shot("bucket-move")
         app.buttons["Add it"].tap()
         // Back on the list once the server took it.
-        XCTAssertTrue(app.buttons["Add to plan"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Buckets"].waitForExistence(timeout: 10))
 
         // Archiving a bucket that holds money offers to move it into another.
         hold(trip, then: "Archive…")

@@ -6,6 +6,7 @@ import SwiftUI
 struct BucketShelf: View {
     let plan: BucketsPlan
     let onAdd: () -> Void
+    let onAddAllowance: () -> Void
     let onEdit: (Bucket) -> Void
     let onAllowance: (Bucket) -> Void
     let onMove: (Bucket) -> Void
@@ -25,8 +26,22 @@ struct BucketShelf: View {
         let monthly = plan.buckets.filter { b in b.status == "active" && b.goalCapMinor.map { $0 <= 0 || b.balanceMinor < $0 } ?? true }
             .reduce(0) { $0 + $1.monthlyMinor }
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle("Buckets")
-            if plan.buckets.isEmpty && archived.isEmpty && (plan.archivedMinor ?? 0) == 0 {
+            let empty = plan.buckets.isEmpty && archived.isEmpty && (plan.archivedMinor ?? 0) == 0
+            HStack {
+                SectionTitle("Buckets")
+                Spacer()
+                if plan.isOwner && !plan.withoutAllowance.isEmpty {
+                    Menu {
+                        Button(action: onAdd) { Label("Bucket", systemImage: "wallet.bifold") }
+                        Button(action: onAddAllowance) { Label("Allowance", systemImage: "person.badge.plus") }
+                    } label: { AddMark() }
+                    .menuStyle(.button)
+                    .addStyle("New bucket or allowance")
+                } else if !empty {
+                    Button(action: onAdd) { AddMark() }.addStyle("New bucket")
+                }
+            }
+            if empty {
                 EmptyCard(art: "pail-C9700A-0", title: "No buckets yet",
                           text: "Set money aside on a schedule for something specific, like a trip or an emergency fund.",
                           action: ("Add a Bucket", onAdd))

@@ -72,20 +72,6 @@ struct PlanScreen: View {
             .navigationSubtitle(me.workspace.name)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { sheet = .newRule } label: { Label("Recurring Charge", systemImage: "repeat") }
-                        Button { sheet = .newBucket } label: { Label("Bucket", systemImage: "wallet.bifold") }
-                        if let b = page?.buckets, b.isOwner, !b.withoutAllowance.isEmpty {
-                            Button { sheet = .newAllowance } label: { Label("Allowance", systemImage: "person.badge.plus") }
-                        }
-                    } label: { Image(systemName: "plus") }
-                    .menuStyle(.button)
-                    .buttonStyle(.glassProminent)
-                    .disabled(page == nil)
-                    .accessibilityLabel("Add to plan")
-                }
             }
             .sheet(item: $sheet) { s in
                 if let page {
@@ -153,7 +139,7 @@ struct PlanScreen: View {
     }
 
     private func shelf(_ b: BucketsPlan) -> some View {
-        BucketShelf(plan: b, onAdd: { sheet = .newBucket }, onEdit: { sheet = .editBucket($0) },
+        BucketShelf(plan: b, onAdd: { sheet = .newBucket }, onAddAllowance: { sheet = .newAllowance }, onEdit: { sheet = .editBucket($0) },
                     onAllowance: { sheet = .changeAllowance($0) }, onMove: { sheet = .moveMoney($0) },
                     onAct: { action, b in Task { await bucketAct(action, b) } }, onArchive: { archiving = $0 },
                     onRestore: { a in Task { await restore(a) } })

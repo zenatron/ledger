@@ -12,8 +12,6 @@ struct LedgerScreen: View {
     /// Requests just answered from the list, wearing their stamp before they leave.
     @State private var stamped: [String: Verdict] = [:]
     @State private var path = NavigationPath()
-    @State private var composing = false
-    @State private var describe: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -115,14 +113,6 @@ struct LedgerScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { describe = nil; composing = true } label: {
-                        Image(systemName: "plus")
-                    }
-                    .buttonStyle(.glassProminent)
-                    .accessibilityLabel("New purchase")
-                }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
                     }
@@ -138,29 +128,10 @@ struct LedgerScreen: View {
             .navigationDestination(for: PurchaseRef.self) { ref in
                 PurchaseDetailScreen(id: ref.id, me: me) { model.removeFromQueue(ref.id) }
             }
-            .sheet(isPresented: $composing) {
-                NewPurchaseSheet(me: me, describe: describe) { _ in
-                    Task { if let api = session.api { await model.load(api, session: session) } }
-                }
-            }
             .onChange(of: Push.shared.pendingPurchaseId, initial: true) { _, id in
                 guard let id else { return }
                 Push.shared.pendingPurchaseId = nil
-                composing = false
                 path = NavigationPath([PurchaseRef(id: id)])
-            }
-            .onChange(of: AppRoutes.shared.describe) { _, text in
-                guard let text else { return }
-                AppRoutes.shared.describe = nil
-                path = NavigationPath()
-                describe = text
-                composing = true
-            }
-            .onChange(of: Push.shared.pendingCompose, initial: true) { _, go in
-                guard go else { return }
-                Push.shared.pendingCompose = false
-                path = NavigationPath()
-                composing = true
             }
             .onChange(of: Push.shared.arrivals) {
                 Task { if let api = session.api { await model.load(api, session: session) } }

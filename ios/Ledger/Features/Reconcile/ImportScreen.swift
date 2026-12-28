@@ -14,6 +14,7 @@ struct ImportScreen: View {
     @State private var errorText: String?
     @State private var finding: ImportPage.Line?
     @State private var adding: ImportPage.Line?
+    @State private var logging: ImportPage.Line?
     @State private var changed = 0
     @State private var confirmDelete = false
     @Environment(\.dismiss) private var dismiss
@@ -45,6 +46,11 @@ struct ImportScreen: View {
         .sheet(item: $finding) { line in
             if let p = page {
                 FindPurchaseSheet(line: line, page: p, importId: importId) { Task { await load() } }
+            }
+        }
+        .sheet(item: $logging) { l in
+            NewPurchaseSheet(me: me, describe: "\(Format.money(-l.amountMinor, l.currency)) at \(l.rawDescription) on \(Format.day(l.postedAt))") { _ in
+                Push.shared.dataChanged()
             }
         }
         .sheet(item: $adding) { line in
@@ -239,10 +245,7 @@ struct ImportScreen: View {
                 if l.amountMinor < 0 {
                     if p.import.modelRead {
                         // A transcribed figure is retyped by a person, never promoted by a tap.
-                        actionButton("Log this") {
-                            AppRoutes.shared.describe = "\(Format.money(-l.amountMinor, l.currency)) at \(l.rawDescription) on \(Format.day(l.postedAt))"
-                            AppRoutes.shared.tab = 0
-                        }
+                        actionButton("Log this") { logging = l }
                     } else {
                         actionButton("Add it") { adding = l }
                     }

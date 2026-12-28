@@ -44,6 +44,18 @@ final class NewPurchaseUITests: XCTestCase {
         XCTAssertFalse(value("What was it?").isEmpty)
     }
 
+    func testTheButtonOpensOverAnyTabAndLeavesYouThere() {
+        app.navigationBars.buttons["Cancel"].tap()
+        app.buttons["Income"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Income"].waitForExistence(timeout: 10))
+        app.buttons["New purchase"].tap()
+        XCTAssertTrue(app.textFields["What was it?"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Income"].waitForExistence(timeout: 5), "closing the form moved to another tab")
+        app.buttons["New purchase"].tap()
+        XCTAssertTrue(app.textFields["What was it?"].waitForExistence(timeout: 5), "it only opened once")
+    }
+
     func testAskingLeavesRoomForTheStamp() {
         let space = app.staticTexts["Not bought until it's stamped here"]
         XCTAssertTrue(app.buttons["Ask first"].waitForExistence(timeout: 5))

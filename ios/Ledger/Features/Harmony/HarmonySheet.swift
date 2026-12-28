@@ -215,7 +215,6 @@ struct HarmonySheet: View {
             } else if let describe = r.describe {
                 Button {
                     AppRoutes.shared.describe = describe
-                    AppRoutes.shared.tab = 0
                     dismiss()
                 } label: { Label("Open the new purchase form", systemImage: "plus") }
                     .buttonStyle(OutlineButtonStyle(tint: accent))

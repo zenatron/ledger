@@ -50,7 +50,23 @@ struct RootView: View {
 struct MainTabs: View {
     let me: Me
     @Environment(Session.self) private var session
+    @Environment(\.ledgerAccent) private var accent
     @State private var tab = MainTabs.initialTab
+    @State private var composing: Compose?
+
+    /// A new purchase, perhaps from something already said to Harmony.
+    private struct Compose: Identifiable {
+        let id = UUID()
+        var describe: String?
+    }
+
+    /// Not a place: choosing it opens the new purchase form over whichever tab is showing.
+    private static let newPurchase = 4
+
+    /// iOS 27 has a role for this; before it, only search was set apart.
+    private static var apart: TabRole {
+        if #available(iOS 27.0, *) { .prominent } else { .search }
+    }
 
     /// Debug builds take `-LedgerTab N` at launch, so a screen can be checked
     /// in the simulator without tapping to it.
@@ -63,7 +79,9 @@ struct MainTabs: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: Binding(get: { tab }, set: { t in
+            if t == Self.newPurchase { composing = Compose() } else { tab = t }
+        })) {
             Tab("Ledger", systemImage: "list.bullet.rectangle", value: 0) {
                 LedgerScreen(me: me)
             }
@@ -77,6 +95,20 @@ struct MainTabs: View {
             Tab("Income", systemImage: "dollarsign.circle", value: 3) {
                 IncomeScreen(me: me)
             }
+            // The system stands this role apart, at the bar's right end.
+            Tab(value: Self.newPurchase, role: Self.apart) {
+                Palette.paper.ignoresSafeArea()
+            } label: {
+                Label { Text("New purchase") } icon: { Image(uiImage: PlusDisc.image(accent)) }
+            }
+        }
+        .sheet(item: $composing) { c in
+            NewPurchaseSheet(me: me, describe: c.describe) { _ in Push.shared.dataChanged() }
+        }
+        .onChange(of: Push.shared.pendingCompose, initial: true) { _, go in
+            guard go else { return }
+            Push.shared.pendingCompose = false
+            composing = Compose()
         }
         .overlay(alignment: .bottom) {
             if let since = Connectivity.shared.offlineSince {
@@ -89,7 +121,12 @@ struct MainTabs: View {
         .onChange(of: Connectivity.shared.reconnects) {
             Task { await session.refreshMe() }
         }
-        .sheet(isPresented: Binding(get: { AppRoutes.shared.harmonyOpen }, set: { AppRoutes.shared.harmonyOpen = $0 })) {
+        .sheet(isPresented: Binding(get: { AppRoutes.shared.harmonyOpen }, set: { AppRoutes.shared.harmonyOpen = $0 }), onDismiss: {
+            // The form she hands over to opens once her own sheet is out of the way.
+            guard let text = AppRoutes.shared.describe else { return }
+            AppRoutes.shared.describe = nil
+            composing = Compose(describe: text)
+        }) {
             HarmonySheet(me: me)
         }
         .onChange(of: AppRoutes.shared.tab) { _, t in
@@ -99,7 +136,32 @@ struct MainTabs: View {
         }
         .sensoryFeedback(.selection, trigger: tab)
         // A tapped notification opens its purchase, which lives on the Ledger tab.
-        .onChange(of: Push.shared.pendingPurchaseId) { _, id in if id != nil { tab = 0 } }
+        .onChange(of: Push.shared.pendingPurchaseId) { _, id in
+            if id != nil {
+                composing = nil
+                tab = 0
+            }
+        }
+    }
+}
+
+/// The plus on its disc of the household's colour. A tab bar draws its own
+/// pictures as one-colour shapes, so this one goes in as finished artwork.
+enum PlusDisc {
+    static func image(_ accent: Color) -> UIImage {
+        let side: CGFloat = 50
+        let size = CGSize(width: side, height: side)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            // The deeper, light-mode shade in both: a white plus reads better on it.
+            UIColor(accent).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).setFill()
+            UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
+            let plus = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))?
+                .withTintColor(.white, renderingMode: .alwaysOriginal)
+            if let plus {
+                plus.draw(at: CGPoint(x: (side - plus.size.width) / 2, y: (side - plus.size.height) / 2))
+            }
+        }
+        .withRenderingMode(.alwaysOriginal)
     }
 }
 

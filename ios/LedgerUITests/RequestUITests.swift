@@ -17,6 +17,7 @@ final class RequestUITests: XCTestCase {
         let approve = app.buttons["Approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 8), "no Approve")
         XCTAssertTrue(approve.isHittable)
+        XCTAssertFalse(app.buttons["New purchase"].isHittable, "the new purchase button crowds the answers")
 
         let all = app.descendants(matching: .any)
         XCTAssertTrue(all.matching(NSPredicate(format: "label CONTAINS 'is asking for'")).firstMatch.exists, "doesn't say who is asking")
