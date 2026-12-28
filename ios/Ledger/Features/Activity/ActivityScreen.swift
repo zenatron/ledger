@@ -32,11 +32,18 @@ struct ActivityScreen: View {
 
                     if let a = activity {
                         hero(a).padding(.top, 22)
-                        SpendingList(activity: a, before: before(a), onOpen: { name, id in
-                            path.append(filter(a, title: name, items: [.init(name: "category", value: id ?? "none")]))
-                        }, onBudget: { preset in
-                            if let preset { changing = preset } else { newBudget = true }
-                        }, onRemove: { removing = $0 })
+                        // A day with nothing on it has nowhere for it to have gone.
+                        if a.meta.period != "day" || a.totalMinor != 0 {
+                            SpendingList(activity: a, before: before(a), onOpen: { name, id in
+                                path.append(filter(a, title: name, items: [.init(name: "category", value: id ?? "none")]))
+                            }, onBudget: { preset in
+                                if let preset { changing = preset } else { newBudget = true }
+                            }, onRemove: { removing = $0 })
+                            .padding(.top, 40)
+                        }
+                        PeopleSection(activity: a, basis: $shareBasis) { m in
+                            path.append(filter(a, title: m.name, items: [.init(name: "member", value: m.memberId)]))
+                        }
                         .padding(.top, 40)
                         if !a.shops.isEmpty || !a.places.isEmpty {
                             ShopList(activity: a, onShop: { s in
@@ -50,10 +57,6 @@ struct ActivityScreen: View {
                         if a.meta.period != "day" || a.incomeMinor != 0 {
                             NetStatement(activity: a).padding(.top, 40)
                         }
-                        PeopleSection(activity: a, basis: $shareBasis) { m in
-                            path.append(filter(a, title: m.name, items: [.init(name: "member", value: m.memberId)]))
-                        }
-                        .padding(.top, 40)
                         if let l = a.lifetime { LifetimeTable(lifetime: l, currency: a.currency).padding(.top, 40) }
                     } else if let errorText {
                         Text(errorText)
@@ -139,13 +142,14 @@ struct ActivityScreen: View {
     private var header: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                periodTitle
+                periodTitle.fixedSize()
                 Spacer(minLength: 8)
                 periodMenu
                 arrows
             }
             VStack(alignment: .leading, spacing: 4) {
-                periodTitle
+                // A long day's name wraps rather than widening the page.
+                periodTitle.fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 0) { periodMenu; Spacer(); arrows }
             }
         }
@@ -156,7 +160,6 @@ struct ActivityScreen: View {
             .font(Typeface.display(22, relativeTo: .title2))
             .foregroundStyle(Palette.ink)
             .contentTransition(.opacity)
-            .fixedSize()
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -262,6 +265,17 @@ struct ActivityScreen: View {
             if let track, track.hasPrevious || a.totalMinor != 0 {
                 SpendingLine(track: track, slot: $slot).padding(.top, 20)
                 underLine(a, track).padding(.top, 10)
+            } else {
+                // A clean leaf: nothing has been written on it.
+                LedgerPaper()
+                    .frame(height: 120)
+                    .overlay {
+                        Text(a.meta.nextQuery == nil ? "Nothing spent yet." : "Nothing spent.")
+                            .font(Typeface.display(20, relativeTo: .title3))
+                            .foregroundStyle(Palette.ink2)
+                            .padding(.horizontal, 20)
+                    }
+                    .padding(.top, 20)
             }
             if let budget = a.budget, budget.budgetMinor > 0 { budgetLine(a, budget).padding(.top, 20) }
             if a.meta.period == "month" { statementLink(a).padding(.top, 14) }
@@ -344,6 +358,10 @@ struct ActivityScreen: View {
         let left = b.budgetMinor - b.actualMinor
         let days = a.bars.firstIndex(where: \.today).map { a.bars.count - $0 } ?? 0
         return VStack(spacing: 3) {
+            CoinGauge(share: Double(b.actualMinor) / Double(b.budgetMinor), color: accent,
+                      today: days > 0 ? Double(a.bars.count - days + 1) / Double(a.bars.count) : nil)
+                .frame(maxWidth: 280)
+                .padding(.bottom, 6)
             if left < 0 {
                 Text("\(Format.money(-left, a.currency)) over budget")
                     .font(Typeface.body(17, .semibold))
@@ -412,27 +430,6 @@ struct ActivityScreen: View {
             session.handle(error)
             Haptics.warning()
         }
-    }
-}
-
-/// A rounded bar on a faint track: budgets and categories on the web.
-struct Meter: View {
-    let share: Double
-    let color: Color
-    var height: CGFloat = 10
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.surface2)
-                if share > 0 {
-                    Capsule().fill(color)
-                        .frame(width: max(height, geo.size.width * min(1, share)))
-                }
-            }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
     }
 }
 

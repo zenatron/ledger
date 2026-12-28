@@ -58,22 +58,24 @@ struct SpendingList: View {
             }
             .padding(.bottom, 14)
 
-            if used.isEmpty {
-                Text(activity.meta.nextQuery == nil ? "Nothing spent yet." : "Nothing spent.")
+            if used.isEmpty && untouched.isEmpty {
+                // The empty leaf above has already said nothing was spent.
+                Text("No budgets set.")
                     .font(Typeface.body(16))
                     .foregroundStyle(Palette.ink3)
                     .padding(.bottom, 10)
-            } else {
+            } else if !used.isEmpty {
                 Ribbon(parts: used.map { .init(id: $0.id, color: Palette.tint($0.color), minor: $0.spent) }, height: 14)
                     .padding(.bottom, 8)
             }
-            ForEach(used) { row($0) }
+            // With nothing spent, the empty tubes are the picture of the month.
+            ForEach(used.isEmpty ? untouched : used) { row($0) }
 
-            if !untouched.isEmpty { folded(untouched) }
+            if !untouched.isEmpty && !used.isEmpty { folded(untouched) }
             ForEach(activity.scheduledBudgets) { scheduled($0) }
 
-            if elapsed != nil, used.contains(where: { $0.budget != nil }) {
-                Text("The notch on each bar is today. Spending past it is running ahead of the budget.")
+            if elapsed != nil, lines.contains(where: { $0.budget != nil }) {
+                Text("The mark on each tube is today. Coins past it mean spending is running ahead of the budget.")
                     .font(Typeface.body(13, relativeTo: .footnote))
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 10)
@@ -117,8 +119,7 @@ struct SpendingList: View {
                             .foregroundStyle(Palette.ink)
                     }
                     if let cap = l.budget {
-                        BudgetBar(share: Double(l.spent) / Double(max(cap, 1)), today: elapsed,
-                                  color: l.spent > cap ? Palette.deny : Palette.tint(l.color))
+                        CoinGauge(share: Double(l.spent) / Double(max(cap, 1)), color: Palette.tint(l.color), today: elapsed)
                     }
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline) {
@@ -247,30 +248,6 @@ struct SpendingList: View {
         .accessibilityActions {
             if activity.isOwner { Button("Remove") { onRemove(s) } }
         }
-    }
-}
-
-/// A budget filling up, notched where today falls.
-private struct BudgetBar: View {
-    let share: Double
-    let today: Double?
-    let color: Color
-
-    var body: some View {
-        GeometryReader { geo in
-            Capsule().fill(Palette.surfaceHi)
-            if share > 0 {
-                Capsule().fill(color).frame(width: max(6, geo.size.width * min(1, share)))
-            }
-            if let today, today < 1 {
-                Capsule().fill(Palette.ink)
-                    .frame(width: 2, height: 12)
-                    .offset(x: geo.size.width * today - 1, y: -3)
-            }
-        }
-        .frame(height: 6)
-        .padding(.vertical, 3)
-        .accessibilityHidden(true)
     }
 }
 

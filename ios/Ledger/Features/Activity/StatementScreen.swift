@@ -28,6 +28,7 @@ struct StatementScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let d = data {
                     StatementBody(statement: d, accent: accent, interactive: true, onOpen: onOpen)
+                        .modifier(ClippedSheets())
                     footer(d).padding(.top, 24)
                 } else if let errorText {
                     Text(errorText)
@@ -131,6 +132,43 @@ struct StatementScreen: View {
     }
 }
 
+/// The statement's leaves of paper, held at the head in a chrome clip.
+private struct ClippedSheets: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 18)
+            .padding(.top, 44)
+            .padding(.bottom, 24)
+            .background {
+                ZStack {
+                    // The pages behind, never quite squared up.
+                    leaf.rotationEffect(.degrees(0.5), anchor: .top).offset(y: 7)
+                    leaf.rotationEffect(.degrees(-0.4), anchor: .top).offset(y: 3)
+                    leaf
+                }
+                .accessibilityHidden(true)
+            }
+            .overlay(alignment: .top) {
+                Image("act-clip")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 124)
+                    .offset(y: -34)
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+                    .accessibilityHidden(true)
+            }
+            .padding(.top, 34)
+            .padding(.horizontal, -6)
+    }
+
+    private var leaf: some View {
+        Rectangle()
+            .fill(Palette.surface)
+            .overlay(Rectangle().strokeBorder(Palette.hairline))
+            .shadow(color: .black.opacity(0.1), radius: 5, y: 2)
+    }
+}
+
 /// The statement itself, shared by the screen and its PDF.
 private struct StatementBody: View {
     let statement: MonthStatement
@@ -157,10 +195,14 @@ private struct StatementBody: View {
                 .font(Typeface.display(30))
                 .foregroundStyle(Palette.ink)
                 .padding(.top, 2)
-            Text("\(d.label)\(d.isPartial ? ", through \(d.asOf)" : "") · Generated \(d.generatedAt)")
-                .font(Typeface.body(15))
-                .foregroundStyle(Palette.ink2)
-                .padding(.top, 2)
+            // A fact to a line, so no date is broken across two.
+            VStack(alignment: .leading, spacing: 0) {
+                Text(d.isPartial ? "\(d.label), through \(whole(d.asOf))" : d.label)
+                Text("Generated \(whole(d.generatedAt))")
+            }
+            .font(Typeface.body(15))
+            .foregroundStyle(Palette.ink2)
+            .padding(.top, 2)
 
             Rule(strong: true).padding(.top, 20)
             figureRow("Income", d.figures.incomeMinor, sign: "+")
@@ -198,10 +240,9 @@ private struct StatementBody: View {
                         Text(note).font(Typeface.body(15)).foregroundStyle(Palette.ink)
                     }
                 }
-                .padding(16)
+                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.hairline))
+                .overlay(Rectangle().strokeBorder(Palette.hairlineStrong))
                 .padding(.top, 20)
             }
 
@@ -210,6 +251,8 @@ private struct StatementBody: View {
             if !d.transactions.isEmpty { register.padding(.top, 28) }
         }
     }
+
+    private func whole(_ date: String) -> String { date.replacingOccurrences(of: " ", with: "\u{a0}") }
 
     private func figureRow(_ label: String, _ minor: Int, sign: String) -> some View {
         VStack(spacing: 0) {
@@ -230,7 +273,8 @@ private struct StatementBody: View {
         let total = max(1, d.categories.reduce(0) { $0 + $1.totalMinor })
         return VStack(alignment: .leading, spacing: 10) {
             Overline(text: "Spending by category")
-            CardStack {
+            VStack(spacing: 0) {
+                Rule(strong: true)
                 ForEach(d.categories) { c in
                     let share = Double(c.totalMinor) / Double(total)
                     VStack(alignment: .leading, spacing: 6) {
@@ -251,10 +295,10 @@ private struct StatementBody: View {
                         GeometryReader { geo in
                             Capsule().fill(Palette.tint(c.color)).frame(width: max(4, geo.size.width * share))
                         }
-                        .frame(height: 4)
+                        .frame(height: 3)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
+                    Rule()
                 }
             }
         }
@@ -263,7 +307,8 @@ private struct StatementBody: View {
     private var members: some View {
         VStack(alignment: .leading, spacing: 10) {
             Overline(text: "By person")
-            CardStack {
+            VStack(spacing: 0) {
+                Rule(strong: true)
                 ForEach(d.members) { m in
                     HStack {
                         Text(m.name).font(Typeface.body(16)).foregroundStyle(Palette.ink)
@@ -273,8 +318,8 @@ private struct StatementBody: View {
                             .monospacedDigit()
                             .foregroundStyle(Palette.ink)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
+                    Rule()
                 }
             }
         }
@@ -302,8 +347,8 @@ private struct StatementBody: View {
                             .monospacedDigit()
                     }
                     .foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
                     .background(Palette.surface2)
                     ForEach(items.sorted { $0.at < $1.at }) { item in
                         Rule()
@@ -314,9 +359,7 @@ private struct StatementBody: View {
                         }
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.hairline))
+                .overlay(alignment: .bottom) { Rule(strong: true) }
             }
         }
     }
@@ -336,8 +379,8 @@ private struct StatementBody: View {
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
     }
 

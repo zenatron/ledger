@@ -49,6 +49,13 @@ struct SpendingLine: View {
                             .foregroundStyle(Palette.ink3)
                     }
             }
+            // Ink soaks a little way into the paper around the stroke.
+            ForEach(points(track.running, through: track.reached)) { p in
+                LineMark(x: .value("Day", p.id), y: .value("Spent", p.minor), series: .value("Window", "bleed"))
+                    .interpolationMethod(track.stepped ? .stepEnd : .linear)
+                    .foregroundStyle(Palette.ink.opacity(0.12))
+                    .lineStyle(StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+            }
             ForEach(points(track.running, through: track.reached)) { p in
                 AreaMark(x: .value("Day", p.id), y: .value("Spent", p.minor))
                     .interpolationMethod(track.stepped ? .stepEnd : .linear)
@@ -59,9 +66,6 @@ struct SpendingLine: View {
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
             if slot != nil {
-                RuleMark(x: .value("Day", mark))
-                    .foregroundStyle(Palette.ink4)
-                    .lineStyle(StrokeStyle(lineWidth: 1))
                 if track.hasPrevious {
                     PointMark(x: .value("Day", mark), y: .value("Spent", track.previousTotal(at: mark)))
                         .symbolSize(36)
@@ -69,8 +73,12 @@ struct SpendingLine: View {
                 }
             }
             if slot != nil || !track.complete {
+                // Wet ink where the pen is.
                 PointMark(x: .value("Day", mark), y: .value("Spent", track.total(at: mark)))
-                    .symbolSize(90)
+                    .symbolSize(130)
+                    .foregroundStyle(Palette.ink)
+                PointMark(x: .value("Day", mark), y: .value("Spent", track.total(at: mark)))
+                    .symbolSize(30)
                     .foregroundStyle(accent)
             }
         }
@@ -90,12 +98,30 @@ struct SpendingLine: View {
                 }
             }
         }
+        // A slide rule's brass runner under the finger.
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                if slot != nil, let frame = proxy.plotFrame, let x = proxy.position(forX: mark) {
+                    let plot = geo[frame]
+                    let width = plot.height * 0.25
+                    ZStack {
+                        Rectangle().fill(.white.opacity(0.14)).frame(width: width * 0.66)
+                        Image("act-cursor").resizable()
+                    }
+                    .frame(width: width, height: plot.height)
+                    .position(x: plot.minX + x, y: plot.midY)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
         // The line is drawn once, left to right, when the page first opens.
         .mask(alignment: .leading) {
             Rectangle().scaleEffect(x: drawn || reduceMotion ? 1 : 0, anchor: .leading).padding(-12)
         }
         .onAppear { withAnimation(.easeOut(duration: 0.5)) { drawn = true } }
         .frame(height: 168)
+        .padding(.leading, 18)
+        .background(alignment: .top) { LedgerPaper().padding(.bottom, 20) }
         .accessibilityElement()
         .accessibilityLabel("Spending so far, day by day")
         .accessibilityValue(track.spoken)
