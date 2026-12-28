@@ -139,10 +139,14 @@ export const recurringTools: McpTool[] = [
 			const data = rows.map((r) => {
 				let cadence: string;
 				let yearly: bigint | null = null;
+				let monthly: bigint | null = null;
 				try {
 					const rec = parseRRule(r.rrule);
 					cadence = describeRecurrence(rec);
-					yearly = BigInt(Math.round(annualMinor(r.amountMinor, rec)));
+					const annual = annualMinor(r.amountMinor, rec);
+					yearly = BigInt(Math.round(annual));
+					// Rounded once from the exact figure, as the Plan page does.
+					monthly = BigInt(Math.round(annual / 12));
 				} catch {
 					cadence = r.rrule;
 				}
@@ -171,7 +175,7 @@ export const recurringTools: McpTool[] = [
 					auto_complete: r.autoComplete,
 					mine,
 					category_id: r.categoryId,
-					monthly_cost: yearly === null ? null : fmt((yearly + 6n) / 12n, ctx),
+					monthly_cost: monthly === null ? null : fmt(monthly, ctx),
 					yearly_cost: yearly === null ? null : fmt(yearly, ctx),
 					last_charged: last
 						? { date: day(ctx, last.at), amount: fmt(last.amountMinor, ctx) }

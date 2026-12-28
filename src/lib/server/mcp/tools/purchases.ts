@@ -166,6 +166,12 @@ function previousOf(ctx: ToolContext, name: PeriodName | undefined, p: Period): 
 	if (name === 'this_month') return namedPeriod(ctx, 'last_month');
 	if (name === 'this_week') return namedPeriod(ctx, 'last_week');
 	if (name === 'this_year') return namedPeriod(ctx, 'last_year');
+	// Whole months and years step back by the calendar, not by counting days.
+	if (p.from.d === 1 && p.toExclusive.d === 1) {
+		const months = (p.toExclusive.y - p.from.y) * 12 + p.toExclusive.m - p.from.m;
+		const back = p.from.y * 12 + p.from.m - 1 - months;
+		return { from: { y: Math.floor(back / 12), m: (back % 12) + 1, d: 1 }, toExclusive: p.from };
+	}
 	const length = daysBetween(p.from, p.toExclusive);
 	return { from: addDays(p.from, -length), toExclusive: p.from };
 }
@@ -199,10 +205,14 @@ export const purchasesTools: McpTool[] = [
 			const data = page.map((p) => purchaseRow(ctx, p));
 			if (!rows.length) return { text: 'No matching purchases.', data };
 			const more = offset + page.length < rows.length;
+			// Requests and refusals are listed too, and are not money that left.
+			const spent = rows.filter((r) => r.state === 'completed' || r.state === 'refunded');
+			const notAll =
+				spent.length < rows.length ? `, of which ${fmt(sum(spent), ctx)} was actually spent` : '';
 			return {
 				text:
 					`${page.length ? `${offset + 1}–${offset + page.length}` : 'None'} of ${rows.length} matches, ` +
-					`totalling ${fmt(sum(rows), ctx)}.\n${page.map((p) => line(ctx, p)).join('\n')}` +
+					`totalling ${fmt(sum(rows), ctx)}${notAll}.\n${page.map((p) => line(ctx, p)).join('\n')}` +
 					(more ? `\n… more results available (offset ${offset + page.length}).` : ''),
 				data
 			};

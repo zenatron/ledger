@@ -27,7 +27,7 @@ import {
 import { bucketFlowsInPeriod, listBuckets } from '$lib/repo/buckets';
 import { safeToSpend } from '$lib/repo/forecast';
 import { incomeInPeriod, memberIncomeBreakdown } from '$lib/repo/income';
-import { listLedger } from '$lib/repo/ledger';
+import { purchaseFacts } from '$lib/repo/purchase-facts';
 import { listPurchases } from '$lib/repo/purchases';
 import { listMembers } from '$lib/repo/workspaces';
 import type { ToolContext } from '$lib/server/mcp/tools';
@@ -101,7 +101,11 @@ export async function ledgerAnswer(
 
 			if (parsed.category) {
 				const needle = parsed.category.toLowerCase();
-				const matched = categories.filter((c) => c.name.toLowerCase().includes(needle));
+				// "car" is the Car category, not Childcare as well.
+				const exact = categories.filter((c) => c.name.toLowerCase() === needle);
+				const matched = exact.length
+					? exact
+					: categories.filter((c) => ` ${c.name.toLowerCase()}`.includes(` ${needle}`));
 				if (matched.length === 0) {
 					// It may be a shop or an item, so don't say nothing was spent on it.
 					return missed(
@@ -217,14 +221,14 @@ export async function ledgerAnswer(
 
 		case 'biggest_purchases': {
 			const bounds = periodBoundsUtc(period(parsed.period), ws.timezone);
-			const { entries } = await listLedger(db, view, now, {
+			// Every one of the period's, not a page of the newest.
+			const rows = await purchaseFacts(db, view, now, {
 				basis: 'spend',
 				from: bounds.from,
-				to: bounds.to,
-				limit: 1000
+				to: bounds.to
 			});
-			const top = entries
-				.flatMap((e) => (e.kind === 'purchase' && e.amountMinor > 0n ? [e] : []))
+			const top = rows
+				.filter((r) => r.amountMinor > 0n)
 				.sort((a, b) => (b.amountMinor > a.amountMinor ? 1 : -1))
 				.slice(0, Number(/\btop (\d+)\b/i.exec(raw)?.[1]) || 3);
 			const phrase = periodPhrase(parsed.period);
@@ -237,6 +241,7 @@ export async function ledgerAnswer(
 		}
 
 		case 'settlement': {
+			if (!ws.settleUpEnabled) return say('Settle up is turned off for this workspace.');
 			const p = period(parsed.period);
 			const [members, paid, income] = await Promise.all([
 				listMembers(db, ws.id),
