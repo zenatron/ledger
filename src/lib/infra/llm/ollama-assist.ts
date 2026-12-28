@@ -17,6 +17,15 @@ import {
 	VISION_TIMEOUT_MS
 } from './prompt';
 import { parseActionJson } from './parse-action';
+import { CHAT_TIMEOUT_MS, postJson, readReply } from './chat';
+import type { ChatTurn } from '$lib/ports/llm-assist';
+
+/**
+ * Ollama's default context is a few thousand tokens and it drops what doesn't
+ * fit without saying so, which with tool schemas in the prompt means losing the
+ * instructions first.
+ */
+const CHAT_CONTEXT_TOKENS = 8192;
 
 /**
  * Local assist over the Ollama HTTP API. Everything stays on the box the
@@ -91,6 +100,31 @@ export function ollamaAssist(cfg: { endpoint: string; model: string }): LlmAssis
 
 	return {
 		available: true,
+		async chat({ messages, tools, maxTokens, timeoutMs = CHAT_TIMEOUT_MS }) {
+			const res = await postJson(
+				`${base}/api/chat`,
+				{ 'content-type': 'application/json' },
+				{
+					model: cfg.model,
+					messages: messages.map(ollamaTurn),
+					stream: false,
+					...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: t })) } : {}),
+					options: {
+						temperature: 0,
+						num_ctx: CHAT_CONTEXT_TOKENS,
+						...(maxTokens ? { num_predict: maxTokens } : {})
+					}
+				},
+				timeoutMs
+			);
+			// A model without tool support answers 400 here.
+			if (!res || res.status < 200 || res.status >= 300) return null;
+			try {
+				return readReply(JSON.parse(res.text)?.message);
+			} catch {
+				return null;
+			}
+		},
 		describe: () => ({ mode: 'local', endpoint: base, model: cfg.model }),
 		async ping() {
 			try {
@@ -132,4 +166,16 @@ export function ollamaAssist(cfg: { endpoint: string; model: string }): LlmAssis
 			return raw === null ? null : parseTranscriptionRows(raw, req.maxRows);
 		}
 	};
+}
+
+function ollamaTurn(t: ChatTurn): Record<string, unknown> {
+	if (t.role === 'tool') return { role: 'tool', tool_name: t.name, content: t.content };
+	if (t.role === 'assistant' && t.toolCalls?.length) {
+		return {
+			role: 'assistant',
+			content: t.content,
+			tool_calls: t.toolCalls.map((c) => ({ function: { name: c.name, arguments: c.args } }))
+		};
+	}
+	return { role: t.role, content: t.content };
 }
