@@ -25,7 +25,7 @@ import type { ChatTurn } from '$lib/ports/llm-assist';
  * fit without saying so, which with tool schemas in the prompt means losing the
  * instructions first.
  */
-const CHAT_CONTEXT_TOKENS = 8192;
+const CHAT_CONTEXT_TOKENS = 16_384;
 
 /**
  * Local assist over the Ollama HTTP API. Everything stays on the box the

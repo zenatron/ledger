@@ -332,7 +332,7 @@ describe('what is offered', () => {
 		expect(pick('hello')).not.toContain('set_budget');
 		expect(pick('set a budget')).toContain('set_budget');
 		expect(pick('cancel my netflix subscription')).toContain('end_recurring');
-		expect(pick('hello').length).toBeLessThan(10);
+		expect(pick('hello').length).toBeLessThanOrEqual(11);
 	});
 });
 

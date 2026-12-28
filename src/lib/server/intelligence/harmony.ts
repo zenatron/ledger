@@ -216,9 +216,10 @@ export async function ask(
 		return { intent: 'unknown', raw: '' };
 	}
 	const query = raw.query.slice(0, HISTORY_CHARS);
-	// Sending a history, even an empty one, is how a client says it can show
-	// things to confirm. One that doesn't is never sent any.
-	const showsActions = Array.isArray(raw.history);
+	// The web is deployed with this server, so it can always show things to
+	// confirm. An app build says so by sending a history, even an empty one; one
+	// that doesn't is never sent any.
+	const showsActions = ctx.authed.tokenId === 'session' || Array.isArray(raw.history);
 	const history = cleanHistory(raw.history);
 
 	const ws = ctx.authed.workspace;
@@ -463,7 +464,7 @@ async function runTool(
 	proposal: v.InferOutput<typeof ToolProposalSchema>,
 	harmony: HarmonyDeps
 ): Promise<Record<string, unknown>> {
-	const refuse = (answer: string) => ({ intent: 'tool', answer, isError: true });
+	const refuse = (answer: string) => refused('tool', answer);
 	const tool = harmony.tools.find((t) => t.name === proposal.tool);
 	if (!tool || tool.scope === 'read') return refuse('Harmony can’t do that.');
 	if (!ctx.authed.scopes.includes(tool.scope)) {
@@ -491,6 +492,9 @@ async function runTool(
 	}
 }
 
+/** A proposal not acted on. Without the flag the card would read as done. */
+const refused = (intent: string, answer: string) => ({ intent, answer, isError: true });
+
 export async function execute(
 	ctx: ToolContext,
 	body: unknown,
@@ -501,13 +505,13 @@ export async function execute(
 
 	const parsed = v.safeParse(BodySchema, body);
 	if (!parsed.success) {
-		return { intent: 'error', answer: 'That proposal is not valid.' };
+		return refused('error', 'That proposal is not valid.');
 	}
 
 	const proposal = parsed.output.proposal;
 	// Every other proposal but opening a page writes something.
 	if (proposal.intent !== 'navigate' && !ctx.authed.scopes.includes('write')) {
-		return { intent: 'error', answer: 'This sign-in isn’t allowed to do that.' };
+		return refused('error', 'This sign-in isn’t allowed to do that.');
 	}
 	const ws = ctx.authed.workspace;
 	const memberId = ctx.authed.member.id;
@@ -527,13 +531,13 @@ export async function execute(
 	try {
 		const amount = Money.fromDecimal(String(proposal.amount), currency);
 		if (!amount.isPositive) {
-			return { intent: proposal.intent, answer: 'Amount must be positive.' };
+			return refused(proposal.intent, 'Amount must be positive.');
 		}
 
 		if (proposal.intent === 'create_bucket') {
 			const name = safeName(proposal.name);
 			if (!name) {
-				return { intent: 'create_bucket', answer: 'Bucket needs a name.' };
+				return refused('create_bucket', 'Bucket needs a name.');
 			}
 			const day = normalizeDay(proposal.dayOfMonth);
 			const rrule = monthlyAccrualRule(day, today);
@@ -558,10 +562,7 @@ export async function execute(
 			// Same rule as the settings screen and the MCP tool: budgets are the
 			// owner's to set.
 			if (ctx.authed.member.role !== 'owner') {
-				return {
-					intent: 'set_budget',
-					answer: 'Only the workspace owner can set budgets.'
-				};
+				return refused('set_budget', 'Only the workspace owner can set budgets.');
 			}
 			// "everything"/"overall" is the all-category cap; anything else must
 			// name a real category — resolved here, so typing "groceries" finds
@@ -577,10 +578,10 @@ export async function execute(
 					// The start of a word, not any letters inside one: "a" is not Entertainment.
 					cats.find((c) => ` ${c.name.toLowerCase()}`.includes(` ${needle}`));
 				if (!hit) {
-					return {
-						intent: 'set_budget',
-						answer: `I can't find a category called “${proposal.category}”. The Analytics tab lists them all.`
-					};
+					return refused(
+						'set_budget',
+						`I can't find a category called “${proposal.category}”. The Analytics tab lists them all.`
+					);
 				}
 				categoryId = hit.id;
 				categoryName = hit.name;
@@ -609,7 +610,7 @@ export async function execute(
 		if (proposal.intent === 'create_income') {
 			const source = safeName(proposal.source);
 			if (!source) {
-				return { intent: 'create_income', answer: 'Income needs a source.' };
+				return refused('create_income', 'Income needs a source.');
 			}
 			const day = normalizeDay(proposal.dayOfMonth);
 			// The rule keeps the day as said — the 31st, or -1 for the last day —
@@ -644,10 +645,10 @@ export async function execute(
 		}
 	} catch (e) {
 		if (e instanceof InvalidMoneyError) {
-			return { intent: proposal.intent, answer: e.message };
+			return refused(proposal.intent, e.message);
 		}
 		throw e;
 	}
 
-	return { intent: 'error', answer: 'That action could not be completed.' };
+	return refused('error', 'That action could not be completed.');
 }

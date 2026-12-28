@@ -134,7 +134,7 @@ describe('Ollama chat', () => {
 		const reply = await ollama().chat({ messages, tools });
 		expect(reply?.toolCalls).toEqual([{ id: 'call_1', name: 'safe_to_spend', args: { n: 2 } }]);
 		expect(seen[0].path).toBe('/api/chat');
-		expect(seen[0].body).toMatchObject({ stream: false, options: { num_ctx: 8192 } });
+		expect(seen[0].body).toMatchObject({ stream: false, options: { num_ctx: 16_384 } });
 		expect(seen[0].body.messages[2]).toMatchObject({
 			tool_calls: [{ function: { name: 'safe_to_spend', arguments: {} } }]
 		});

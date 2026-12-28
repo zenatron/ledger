@@ -20,6 +20,8 @@ export const DEADLINE_MS = 45_000;
 export const TOOL_OUTPUT_CHARS = 6_000;
 export const ANSWER_CHARS = 2_000;
 const MAX_TOKENS = 1_200;
+/** A small model's context is mostly tools; old turns are the thing to give up. */
+const LOCAL_HISTORY = { turns: 6, chars: 600 };
 
 export interface HistoryTurn {
 	role: 'user' | 'assistant';
@@ -101,7 +103,10 @@ export async function runAgent(
 
 	const messages: ChatTurn[] = [
 		{ role: 'system', content: systemPrompt(ctx, canChange) },
-		...history.map((t): ChatTurn => ({ role: t.role, content: t.text })),
+		...(local ? history.slice(-LOCAL_HISTORY.turns) : history).map((t): ChatTurn => ({
+			role: t.role,
+			content: local ? t.text.slice(0, LOCAL_HISTORY.chars) : t.text
+		})),
 		{ role: 'user', content: question }
 	];
 
@@ -329,6 +334,17 @@ const SOURCE_LABELS: Record<string, string> = {
 	spending_trend: 'Spending by month',
 	budget_status: 'Budgets',
 	household_settlement: 'Who owes whom',
+	total_purchases: 'Purchase totals',
+	compare_periods: 'Comparison',
+	purchase_history: 'Past purchases',
+	find_unusual_charges: 'Unusual charges',
+	check_affordability: 'Whether it fits',
+	upcoming: 'What’s coming up',
+	bucket_activity: 'Bucket activity',
+	list_budgets: 'Budgets',
+	list_statements: 'Statements',
+	get_statement: 'Statement',
+	get_notification_settings: 'Notification settings',
 	list_income: 'Income',
 	list_buckets: 'Buckets',
 	list_recurring: 'Recurring payments'
