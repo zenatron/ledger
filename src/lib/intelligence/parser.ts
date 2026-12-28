@@ -50,6 +50,39 @@ export interface SafeToSpendQuery {
 	intent: 'safe_to_spend';
 }
 
+/* Questions about one part of the ledger, each answered from it directly. */
+export interface UpcomingBillsQuery {
+	intent: 'upcoming_bills';
+}
+export interface PendingApprovalsQuery {
+	intent: 'pending_approvals';
+}
+export interface BucketBalancesQuery {
+	intent: 'bucket_balances';
+	name?: string;
+}
+export interface BiggestPurchasesQuery {
+	intent: 'biggest_purchases';
+	period: TimePeriod;
+}
+export interface SettlementQuery {
+	intent: 'settlement';
+	period: TimePeriod;
+}
+export interface BudgetsLeftQuery {
+	intent: 'budgets_left';
+	category?: string;
+	cadence: 'month' | 'week';
+}
+
+export type LookupQuery =
+	| UpcomingBillsQuery
+	| PendingApprovalsQuery
+	| BucketBalancesQuery
+	| BiggestPurchasesQuery
+	| SettlementQuery
+	| BudgetsLeftQuery;
+
 /**
  * A command we routed but couldn't complete. Distinct from `unknown`: we know
  * what the user is trying to do, so the UI can say what's missing instead of
@@ -85,6 +118,7 @@ export type ParsedIntent =
 	| CreateIncomeCommand
 	| SetBudgetCommand
 	| SafeToSpendQuery
+	| LookupQuery
 	| NavigateCommand
 	| LogPurchaseCommand
 	| IncompleteResult
@@ -310,6 +344,90 @@ const NAV_TARGETS: Record<string, NavigateCommand['target']> = {
 };
 
 /**
+ * The lookups. Each asks for a shape of sentence, not a lone keyword, so that
+ * "how much did I spend on bills" stays a spending question.
+ */
+function parseLookup(lower: string, now: Date, zone?: string): LookupQuery | null {
+	const spending = /\b(?:spend|spent|paid|did)\b/.test(lower);
+
+	if (
+		/\bwho owes\b|\bsettle up\b|\bdo (?:i|we) owe\b|\bowes? (?:me|us)\b|\bdoes \w+ owe\b|\bam i owed\b/.test(
+			lower
+		)
+	) {
+		return { intent: 'settlement', period: resolvePeriod(lower, now, zone) };
+	}
+
+	if (
+		!/^(?:approve|deny|reject|decline)\b/.test(lower) &&
+		(/\b(?:pending|waiting|outstanding)\b.*\b(?:approvals?|requests?)\b/.test(lower) ||
+			/\bneeds? (?:my |an? )?approval\b|\bwaiting (?:on|for) me\b/.test(lower) ||
+			/^(?:what|which|any|anything|is there|are there|do i have|how many|show|list)\b.*\b(?:approve|approvals?)\b/.test(
+				lower
+			))
+	) {
+		return { intent: 'pending_approvals' };
+	}
+
+	if (
+		/\b(?:biggest|largest|most expensive|priciest)\b.*\b(?:purchases?|expenses?|buys?|spends?|thing)\b|\btop (?:\d+ )?(?:purchases|expenses)\b/.test(
+			lower
+		)
+	) {
+		return { intent: 'biggest_purchases', period: resolvePeriod(lower, now, zone) };
+	}
+
+	const left = lower.match(
+		/\b(?:left|remaining) (?:to spend )?(?:on|for) (?:my |our |the )?([a-z&' -]+?)(?: budget)?(?: this (?:week|month))?\??$/
+	);
+	if (
+		left ||
+		(/\bbudgets?\b/.test(lower) &&
+			/\b(?:left|remaining|status|doing|over|under|on track)\b/.test(lower))
+	) {
+		const named = lower.match(/\b(?:in|of|on) (?:my |our |the )?([a-z&' -]+?) budget\b/)?.[1];
+		const category = (left?.[1] ?? named)?.replace(/\b(?:my|our|the|monthly|weekly)\b/g, '').trim();
+		return {
+			intent: 'budgets_left',
+			category: category && category !== 'budget' ? category : undefined,
+			cadence: /\bweek/.test(lower) ? 'week' : 'month'
+		};
+	}
+
+	if (!spending) {
+		const bucket =
+			lower.match(
+				/\b(?:how much|what)\b.*?\b(?:in|saved (?:in|for)) (?:my |our |the )?([a-z0-9' -]*?) ?(?:bucket|fund|pot)s?\b/
+			) ??
+			lower.match(
+				/\bhow much (?:have (?:i|we) )?saved (?:up )?for (?:my |our |the |a )?([a-z0-9' -]+?)\??$/
+			);
+		if (
+			bucket ||
+			/\bbuckets? balances?\b|\bbalances? (?:of|in) (?:my |our )?buckets\b/.test(lower)
+		) {
+			return { intent: 'bucket_balances', name: bucket?.[1]?.trim() || undefined };
+		}
+
+		if (
+			/\b(?:upcoming|due|coming up|next)\b.*\b(?:bills?|subscriptions?|payments?|charges?)\b/.test(
+				lower
+			) ||
+			/\b(?:bills?|subscriptions?|payments?)\b.*\b(?:due|coming up|upcoming|next)\b/.test(lower) ||
+			/^what(?:'s| is| are)? (?:coming up|due)\b/.test(lower) ||
+			/^(?:what|which|list|any|show(?: me)? (?:my|our))\b.*\b(?:bills|subscriptions|recurring payments)\b/.test(
+				lower
+			) ||
+			/\bhow much (?:are|is) (?:my|our) (?:bills|subscriptions)\b/.test(lower)
+		) {
+			return { intent: 'upcoming_bills' };
+		}
+	}
+
+	return null;
+}
+
+/**
  * `now` is a parameter, not `new Date()` inside: every relative period ("last
  * month", "this year") is resolved against it, so tests can pin a date instead
  * of changing answers every month. `zone` (an IANA name) shifts that reading to
@@ -468,6 +586,9 @@ export function parse(input: string, now: Date = new Date(), zone?: string): Par
 		return { intent: 'safe_to_spend' };
 	}
 
+	const lookup = parseLookup(lower.replace(/’/g, "'"), now, zone);
+	if (lookup) return lookup;
+
 	// Net position / savings rate: "what's my net", "savings rate", "how much am i saving"
 	if (
 		/\b(?:net\s+position|savings?\s+rate|how\s+much\s+am\s+i\s+saving|what(?:'s| is) my net|net worth)\b/.test(
@@ -551,6 +672,15 @@ export interface Understanding {
 	/** Whether pressing Enter would do something useful. */
 	ready: boolean;
 }
+
+const LOOKUP_LABELS: Record<LookupQuery['intent'], string> = {
+	upcoming_bills: 'Upcoming bills',
+	pending_approvals: 'Waiting for approval',
+	bucket_balances: 'Bucket balances',
+	biggest_purchases: 'Biggest purchases',
+	settlement: 'Who owes whom',
+	budgets_left: 'Budgets'
+};
 
 const DAY_LABEL = (d: number) => (d === -1 ? 'last day' : `day ${d}`);
 
@@ -667,6 +797,21 @@ export function understand(input: string, now: Date = new Date()): Understanding
 			return {
 				intent: parsed.intent,
 				label: 'Safe to Spend',
+				slots: [],
+				missing: [],
+				suggestions: [],
+				ready: true
+			};
+
+		case 'upcoming_bills':
+		case 'pending_approvals':
+		case 'bucket_balances':
+		case 'biggest_purchases':
+		case 'settlement':
+		case 'budgets_left':
+			return {
+				intent: parsed.intent,
+				label: LOOKUP_LABELS[parsed.intent],
 				slots: [],
 				missing: [],
 				suggestions: [],
