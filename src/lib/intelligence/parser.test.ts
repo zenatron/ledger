@@ -303,6 +303,19 @@ describe('parse — set budget', () => {
 		});
 	});
 
+	it.each([
+		['set a budget of 400 for groceries', 'groceries', 'month'],
+		['set a budget of $400 a week for groceries', 'groceries', 'week'],
+		['set a weekly budget of 400 for groceries', 'groceries', 'week'],
+		['make a 400 budget for groceries', 'groceries', 'month'],
+		['set the budget for groceries to 400', 'groceries', 'month'],
+		['set a groceries budget of 400', 'groceries', 'month'],
+		['set a budget of 400', 'everything', 'month'],
+		['set a budget of 400 for this month', 'everything', 'month']
+	])('reads "%s" as %s, never the article', (said, category, period) => {
+		expect(at(said)).toEqual({ intent: 'set_budget', category, amount: 400, period });
+	});
+
 	it('does not steal a budget question', () => {
 		expect(at('how much budget is left').intent).not.toBe('set_budget');
 	});
