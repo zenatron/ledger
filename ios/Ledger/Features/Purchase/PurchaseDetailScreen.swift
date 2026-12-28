@@ -18,14 +18,20 @@ struct PurchaseDetailScreen: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var detail: PurchaseDetail?
     @State private var errorText: String?
     @State private var busy = false
     @State private var askDeny = false
     @State private var denyReason = ""
     @State private var decided = 0
+    @State private var verdict = Verdict.approved
+    /// The stamp is in the air or still wet: the page's own mark waits for it.
+    @State private var stamping = false
     /// Where the page's last line ends on screen, so the stamp can land below it.
     @State private var contentEnd: CGFloat = 0
+    /// The receipt's own place for the mark, where there is one.
+    @State private var stampSpot: CGFloat = 0
     @State private var viewing: PurchaseDetail.Image?
 
     // Inline edits and confirmations.
@@ -72,32 +78,20 @@ struct PurchaseDetailScreen: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if isRequest { request } else { masthead }
-
-                if item.state == .held { heldNote.padding(.top, 20) }
-
-                if let errorText {
-                    Text(errorText)
-                        .font(Typeface.body(15))
-                        .foregroundStyle(Palette.deny)
-                        .padding(.top, 12)
-                }
-
-                if !isRequest || !hasPhoto { photos.padding(.top, 24) }
-
-                if item.sealed, let detail { sealedNote(detail).padding(.top, 20) }
-
-                details
-
-                if let place = detail?.place {
-                    PlaceMap(place: place).padding(.top, 24)
-                }
-
-                if let history = detail?.history, !history.isEmpty {
-                    Overline(text: "History").padding(.top, 28).padding(.bottom, 12)
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(history.enumerated()), id: \.offset) { _, e in historyRow(e) }
-                    }
+                if isRequest {
+                    request
+                    failure
+                    if !hasPhoto { photos.padding(.top, 24) }
+                    if item.sealed, let detail { sealed(detail).padding(.top, 20) }
+                    details
+                    map
+                    if let history = detail?.history, !history.isEmpty { historyList(history).padding(.top, 28) }
+                } else {
+                    failure
+                    thing
+                    receipt.padding(.top, 14)
+                    photos.padding(.top, 24)
+                    map
                 }
             }
             .padding(.horizontal, 20)
@@ -128,7 +122,8 @@ struct PurchaseDetailScreen: View {
                 }
             }
         }
-        .overlay { ApprovalStamp(trigger: decided, contentEnd: contentEnd) }
+        .overlay { ApprovalStamp(trigger: decided, contentEnd: ruled == nil ? contentEnd : stampSpot - ApprovalStamp.reach,
+                          verdict: verdict) { stamping = false } }
         .sensoryFeedback(.success, trigger: done)
         .alert("Deny this request?", isPresented: $askDeny) {
             TextField("Reason (optional)", text: $denyReason)
@@ -169,35 +164,49 @@ struct PurchaseDetailScreen: View {
     private var isMine: Bool { item.requester.memberId == me.member.id }
 
     private var request: some View {
-        VStack(spacing: 0) {
-            asker.padding(.top, 8)
-            if hasPhoto {
-                photos.padding(.top, 20)
-            } else {
-                mark.padding(.top, 28)
+        // At the largest text, what a yes would leave comes right after the
+        // figure, so it's clear of the buttons without scrolling.
+        let large = typeSize.isAccessibilitySize
+        return VStack(spacing: 0) {
+            asker.padding(.top, large ? 0 : 8)
+            if !large {
+                if hasPhoto {
+                    photos.padding(.top, 20)
+                } else {
+                    mark.padding(.top, 28)
+                }
             }
-            editableName { itemName }.padding(.top, 18)
+            editableName { itemName }.padding(.top, large ? 8 : 18)
             SplitFigure(minor: item.amountMinor, currency: item.currency)
+            if large { effect.padding(.top, 8) }
+            if large, hasPhoto { photos.padding(.top, 20) }
             if let note = item.note, !note.isEmpty { quote(note).padding(.top, 14) }
-            if let detail, let effect = RequestEffect(detail) {
-                RequestEffectView(effect: effect, currency: item.currency).padding(.top, 24)
-            }
+            if !large { effect.padding(.top, 24) }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var effect: some View {
+        if let detail, let effect = RequestEffect(detail) {
+            RequestEffectView(effect: effect, currency: item.currency)
+        }
     }
 
     /// "Bob asks for", and how long they've been waiting: amber once it's stale.
     private var asker: some View {
         let since = item.requestedAt ?? item.createdAt
         let stale = Date.now.timeIntervalSince(since) > Double(me.workspace.staleAfterHours) * 3600
-        return VStack(spacing: 8) {
-            Text(String(item.requester.name.prefix(1)).uppercased())
-                .font(Typeface.display(18, relativeTo: .headline))
-                .foregroundStyle(Palette.paper)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the circle doesn't grow
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Palette.ink))
-                .accessibilityHidden(true)
+        return VStack(spacing: typeSize.isAccessibilitySize ? 2 : 8) {
+            if !typeSize.isAccessibilitySize {
+                Text(String(item.requester.name.prefix(1)).uppercased())
+                    .font(Typeface.display(18, relativeTo: .headline))
+                    .foregroundStyle(Palette.paper)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the circle doesn't grow
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Palette.ink))
+                    .accessibilityHidden(true)
+            }
             Text(isMine ? "You're asking for" : "\(item.requester.name) is asking for")
                 .font(Typeface.body(17, .medium))
                 .foregroundStyle(Palette.ink)
@@ -252,20 +261,61 @@ struct PurchaseDetailScreen: View {
         }
     }
 
-    // MARK: masthead
+    // MARK: the receipt
 
     private var mark: some View {
         ServiceMark(label: ServiceMark.known(item.merchantName, item.itemName), emoji: item.category?.icon, symbol: "bag",
-                    tint: item.category?.color.map { Palette.tint($0) }, size: 84)
+                    tint: item.category?.color.map { Palette.tint($0) }, size: 72)
     }
 
-    /// The same page as the request it may have been, with its state where the
-    /// person asking stood.
-    private var masthead: some View {
+    @ViewBuilder
+    private var failure: some View {
+        if let errorText {
+            Text(errorText)
+                .font(Typeface.body(15))
+                .foregroundStyle(Palette.deny)
+                .padding(.top, 12)
+        }
+    }
+
+    @ViewBuilder
+    private var map: some View {
+        if let place = detail?.place {
+            PlaceMap(place: place).padding(.top, 24)
+        }
+    }
+
+    /// What lies on the receipt, when the purchase has a thing of its own: an
+    /// hourglass while it's slept on, a wrapped gift while it's a surprise.
+    @ViewBuilder
+    private var thing: some View {
+        if item.state == .held {
+            VStack(spacing: 6) {
+                if let until = item.heldUntil {
+                    Hourglass(passed: Hourglass.passed(history: detail?.history ?? [], until: until))
+                    Text(detail?.heldReady == true ? "Time to decide" : "Sleeping until \(Self.longDay(until))")
+                        .font(Typeface.body(17, .semibold))
+                        .foregroundStyle(Palette.seal)
+                    Text(Self.heldLeft(until))
+                        .font(Typeface.body(14))
+                        .foregroundStyle(Palette.ink3)
+                }
+                if item.sealed, let detail { sealedWords(detail).padding(.top, 8) }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        } else if item.sealed, let detail {
+            sealed(detail).padding(.top, 4)
+        }
+    }
+
+    /// The purchase as the till printed it: what, how much, the particulars,
+    /// and what happened, torn off at the foot.
+    private var receipt: some View {
         VStack(spacing: 0) {
             chip
-            mark.padding(.top, 24)
-            editableName { itemName }.padding(.top, 18)
+            if item.state != .held, !item.sealed { mark.padding(.top, 16) }
+            editableName { itemName }.padding(.top, 14)
             SplitFigure(minor: detail?.finalAmountMinor ?? item.amountMinor, currency: item.currency)
                 .contextMenu {
                     Button {
@@ -281,8 +331,51 @@ struct PurchaseDetailScreen: View {
                 .foregroundStyle(Palette.ink3)
                 .multilineTextAlignment(.center)
                 .padding(.top, 8)
+
+            SlipRule().padding(.top, 18).padding(.bottom, 4)
+            details
+
+            if let history = detail?.history, !history.isEmpty {
+                SlipRule().padding(.top, 4)
+                historyList(history).padding(.top, 16)
+            }
+            if let ruled {
+                StampMark(verdict: ruled, date: item.decidedAt ?? item.at)
+                    .opacity(stamping ? 0 : 1)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { stampSpot = $0 }
+                    .padding(.top, 6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Stamped \(ruled.word.lowercased())")
+            }
         }
+        .padding(.horizontal, 18)
+        .padding(.top, 20)
+        .padding(.bottom, 26)
         .frame(maxWidth: .infinity)
+        .background(SlipShape().fill(Palette.surface).shadow(color: .black.opacity(0.12), radius: 10, y: 5))
+    }
+
+    /// Approved and denied stay stamped; once it's bought the receipt speaks for itself.
+    private var ruled: Verdict? {
+        switch item.state {
+        case .denied: .denied
+        case .approved where item.decidedAt != nil && !item.recurring: .approved
+        default: nil
+        }
+    }
+
+    /// The state's word, printed at the head of the receipt.
+    private var chip: some View {
+        Text(Self.stateWord(item.state).uppercased())
+            .font(Typeface.body(13, .semibold, relativeTo: .caption))
+            .tracking(3)
+            .foregroundStyle(Self.stateColor(item.state))
+    }
+
+    private var byline: String {
+        let verb = item.state == .completed && item.requestedAt == nil ? "Logged by" : "Requested by"
+        let when = item.completedAt.map { " · \(Self.longDay($0))" } ?? ""
+        return "\(verb) \(item.requester.name)\(when)"
     }
 
     private var itemName: some View {
@@ -290,25 +383,6 @@ struct PurchaseDetailScreen: View {
             .font(Typeface.display(28, relativeTo: .title))
             .foregroundStyle(Palette.ink)
             .multilineTextAlignment(.center)
-    }
-
-    /// The web's chip: the state's word. A waiting request has its own heading instead.
-    private var chip: some View {
-        let color = Self.stateColor(item.state)
-        return Text(Self.stateWord(item.state).uppercased())
-            .font(Typeface.body(13, .semibold, relativeTo: .caption))
-            .tracking(1.4)
-            .foregroundStyle(color)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(color.opacity(0.14)))
-            .padding(.top, 12)
-    }
-
-    private var byline: String {
-        let verb = item.state == .completed && item.requestedAt == nil ? "Logged by" : "Requested by"
-        let when = item.completedAt.map { " · \(Self.longDay($0))" } ?? ""
-        return "\(verb) \(item.requester.name)\(when)"
     }
 
     // MARK: the next step, and everything else
@@ -435,26 +509,6 @@ struct PurchaseDetailScreen: View {
         }, label: label)
     }
 
-    /// Asleep: when it wakes. Waking and letting go are in the bar and the menu.
-    private var heldNote: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "moon.fill").font(.system(size: 18)).foregroundStyle(Palette.seal)
-            VStack(alignment: .leading, spacing: 2) {
-                if let until = item.heldUntil {
-                    Text(detail?.heldReady == true ? "Time to decide" : "Sleeping until \(Self.longDay(until))")
-                        .font(Typeface.body(15, .semibold))
-                        .foregroundStyle(Palette.seal)
-                    Text(Self.heldLeft(until))
-                        .font(Typeface.body(13))
-                        .foregroundStyle(Palette.ink3)
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.seal.opacity(0.09)))
-    }
-
     // MARK: photo
 
     @ViewBuilder
@@ -462,40 +516,45 @@ struct PurchaseDetailScreen: View {
         let images = detail?.images ?? []
         if let first = images.first, images.count == 1 {
             // One photo: shown whole, as the web shows it, with its controls on it.
-            Button { viewing = first } label: {
-                Group {
-                    if isRequest {
-                        // Cropped, so what a yes would leave stays above the buttons. A tap shows it whole.
-                        Color.clear.frame(height: 190).overlay { AuthedImage(blobId: first.blobId) }
-                    } else {
-                        AuthedImage(blobId: first.blobId)
-                            .aspectRatio(CGFloat(first.width) / CGFloat(max(first.height, 1)), contentMode: .fit)
-                            .frame(maxWidth: .infinity, maxHeight: 460)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Photo. Double-tap to enlarge.")
-            .overlay(alignment: .bottomTrailing) { if can.addPhoto { photoControls(replace: true).padding(12) } }
-        } else if !images.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(images, id: \.blobId) { img in
-                        Button { viewing = img } label: {
-                            AuthedImage(blobId: img.thumbBlobId)
-                                .frame(width: 160, height: 160 * CGFloat(img.height) / CGFloat(max(img.width, 1)))
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Print {
+                Button { viewing = first } label: {
+                    Group {
+                        if isRequest {
+                            // Cropped, so what a yes would leave stays above the buttons. A tap shows it whole.
+                            Color.clear.frame(height: 172).overlay { AuthedImage(blobId: first.blobId) }.clipped()
+                        } else {
+                            AuthedImage(blobId: first.blobId)
+                                .aspectRatio(CGFloat(first.width) / CGFloat(max(first.height, 1)), contentMode: .fit)
+                                .frame(maxWidth: .infinity, maxHeight: 440)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Photo. Double-tap to enlarge.")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Photo. Double-tap to enlarge.")
+            }
+            .overlay(alignment: .bottomTrailing) { if can.addPhoto { photoControls(replace: true).padding(16) } }
+        } else if !images.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 14) {
+                    ForEach(images, id: \.blobId) { img in
+                        Print {
+                            Button { viewing = img } label: {
+                                AuthedImage(blobId: img.thumbBlobId)
+                                    .frame(width: 144, height: 144 * CGFloat(img.height) / CGFloat(max(img.width, 1)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Photo. Double-tap to enlarge.")
+                        }
                     }
                 }
+                .padding(8)
             }
+            .scrollIndicators(.hidden)
             if can.addPhoto { photoControls(replace: true).padding(.top, 10) }
         } else if can.addPhoto, detail != nil {
             photoControls(replace: false)
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -526,35 +585,42 @@ struct PurchaseDetailScreen: View {
         .disabled(busy)
     }
 
-    private func sealedNote(_ d: PurchaseDetail) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 14))
+    private func sealed(_ d: PurchaseDetail) -> some View {
+        VStack(spacing: 2) {
+            Image("gift")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 184, height: 184)
+                .padding(.bottom, -8)
+                .accessibilityHidden(true)
+            sealedWords(d)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func sealedWords(_ d: PurchaseDetail) -> some View {
+        VStack(spacing: 3) {
+            Text(d.sealedFromNames.isEmpty ? "Hidden from others" : "Hidden from \(d.sealedFromNames.joined(separator: " and "))")
+                .font(Typeface.body(17, .semibold))
                 .foregroundStyle(Palette.seal)
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(Palette.seal.opacity(0.18)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(d.sealedFromNames.isEmpty ? "Hidden from others" : "Hidden from \(d.sealedFromNames.joined(separator: " and "))")
-                    .font(Typeface.body(15, .semibold))
-                    .foregroundStyle(Palette.seal)
-                if let until = item.sealedUntil {
-                    Text("Until \(Format.day(until)). Invisible everywhere, including totals.")
-                        .font(Typeface.body(13))
-                        .foregroundStyle(Palette.ink3)
-                }
+            if let until = item.sealedUntil {
+                Text("Until \(Format.day(until)). Invisible everywhere, including totals.")
+                    .font(Typeface.body(14))
+                    .foregroundStyle(Palette.ink3)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.seal.opacity(0.07)))
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: details
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Overline(text: "Details").padding(.top, 28).padding(.bottom, 6)
-            Rule()
+            if isRequest {
+                Overline(text: "Details").padding(.top, 28).padding(.bottom, 6)
+                Rule()
+            }
             if can.annotate {
                 Button {
                     merchantDraft = item.merchantName ?? ""
@@ -598,12 +664,12 @@ struct PurchaseDetailScreen: View {
                         Spacer()
                         if can.annotate { Image(systemName: "pencil").font(.system(size: 13)).foregroundStyle(Palette.ink4) }
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, rowPad)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!can.annotate)
-                Rule()
+                rowRule
             } else if can.annotate, item.note?.isEmpty != false {
                 Button {
                     noteDraft = ""
@@ -613,11 +679,11 @@ struct PurchaseDetailScreen: View {
                         .font(Typeface.body(17))
                         .foregroundStyle(Palette.ink3)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, rowPad)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Rule()
+                rowRule
             }
         }
     }
@@ -627,42 +693,67 @@ struct PurchaseDetailScreen: View {
     }
 
     private func detailRow(_ label: String, _ value: String, editable: Bool = false, placeholder: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        // At the largest text the value goes under its label, not into a sliver beside it.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return VStack(spacing: 0) {
+            layout {
                 Text(label).foregroundStyle(Palette.ink3)
-                Spacer(minLength: 16)
-                Text(value)
-                    .foregroundStyle(placeholder ? Palette.ink4 : Palette.ink)
-                    .multilineTextAlignment(.trailing)
-                if editable {
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.ink4)
+                if !large { Spacer(minLength: 16) }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(value)
+                        .foregroundStyle(placeholder ? Palette.ink4 : Palette.ink)
+                        .multilineTextAlignment(large ? .leading : .trailing)
+                    if editable {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.ink4)
+                    }
                 }
             }
             .font(Typeface.body(17))
-            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, rowPad)
             .contentShape(Rectangle())
-            Rule()
+            rowRule
         }
     }
 
+    /// Ruled on the page; printed close on the receipt, which needs no lines between.
+    private var rowPad: CGFloat { isRequest ? 14 : 11 }
+    @ViewBuilder private var rowRule: some View { if isRequest { Rule() } }
+
     // MARK: history
 
+    private func historyList(_ history: [PurchaseDetail.Event]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Overline(text: "History")
+            ForEach(Array(history.enumerated()), id: \.offset) { _, e in historyRow(e) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func historyRow(_ e: PurchaseDetail.Event) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Circle()
                 .fill(Self.stateColor(e.toState))
                 .frame(width: 8, height: 8)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-            Text([Self.stateWord(e.toState), e.actorName, e.reason].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(Typeface.body(15))
-                .foregroundStyle(Palette.ink2)
-            Spacer(minLength: 8)
-            Text(Format.day(e.at) + (e.amountMinor.map { " · \(Format.money($0, item.currency))" } ?? ""))
-                .font(Typeface.body(13))
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink3)
+            layout {
+                Text([Self.stateWord(e.toState), e.actorName, e.reason].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(Typeface.body(15))
+                    .foregroundStyle(Palette.ink2)
+                if !large { Spacer(minLength: 8) }
+                Text(Format.day(e.at) + (e.amountMinor.map { " · \(Format.money($0, item.currency))" } ?? ""))
+                    .font(Typeface.body(13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink3)
+            }
+            if large { Spacer(minLength: 0) }
         }
     }
 
@@ -763,7 +854,9 @@ struct PurchaseDetailScreen: View {
             let _: Decision = try await api.post(
                 "purchases/\(id)/\(approve ? "approve" : "deny")",
                 body: approve || reason.isEmpty ? nil : ["reason": reason])
-            if approve { decided += 1 } else { Haptics.warning() }
+            verdict = approve ? .approved : .denied
+            stamping = true
+            decided += 1
             onDecided()
             await load()
         } catch {

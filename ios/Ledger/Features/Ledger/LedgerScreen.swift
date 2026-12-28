@@ -9,6 +9,8 @@ struct LedgerScreen: View {
     @State private var denying: PurchaseItem?
     @State private var denyReason = ""
     @State private var decided = 0
+    /// Requests just answered from the list, wearing their stamp before they leave.
+    @State private var stamped: [String: Verdict] = [:]
     @State private var path = NavigationPath()
     @State private var composing = false
     @State private var describe: String?
@@ -217,11 +219,15 @@ struct LedgerScreen: View {
             Section {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
-                        PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .todo)
+                        if decidable {
+                            DecisionSlip(item: item, staleAfterHours: me.workspace.staleAfterHours, verdict: stamped[item.id])
+                        } else {
+                            PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .todo)
+                        }
                     }
                     .navigationLinkIndicatorVisibility(.hidden)
                     .purchaseContextMenu(item, me: me, actions: menuActions)
-                    .ledgerRowStyle()
+                    .modifier(TodoRowStyle(slip: decidable))
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         if decidable && item.canDecide && me.canApprove {
                             Button { Task { await approve(item) } } label: {
@@ -276,11 +282,19 @@ struct LedgerScreen: View {
             show: { filter in path.append(filter) })
     }
 
+    /// The mark lands on the slip, is seen, and the slip leaves the desk.
+    private func stamp(_ id: String, _ verdict: Verdict) async {
+        withAnimation(.easeIn(duration: 0.18)) { stamped[id] = verdict }
+        try? await Task.sleep(for: .milliseconds(750))
+        withAnimation { model.removeFromQueue(id) }
+        stamped[id] = nil
+    }
+
     private func approve(_ item: PurchaseItem) async {
         guard let api = session.api else { return }
         do {
             let _: Decision = try await api.post("purchases/\(item.id)/approve")
-            model.removeFromQueue(item.id)
+            await stamp(item.id, .approved)
             decided += 1
             await model.load(api, session: session)
         } catch {
@@ -296,8 +310,8 @@ struct LedgerScreen: View {
             let reason = denyReason.trimmingCharacters(in: .whitespaces)
             let _: Decision = try await api.post(
                 "purchases/\(item.id)/deny", body: reason.isEmpty ? [:] : ["reason": reason])
-            model.removeFromQueue(item.id)
             Haptics.warning()
+            await stamp(item.id, .denied)
             await model.load(api, session: session)
         } catch {
             Haptics.error()

@@ -13,112 +13,10 @@ struct SafeToSpendCard: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                // The figure: tap to reveal it, then tap again for the arithmetic.
-                Button {
-                    Haptics.tap()
-                    if !revealed { reveal {} } else { withAnimation(.snappy(duration: 0.24)) { expanded.toggle() } }
-                } label: {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Overline(text: overline)
-                            Group {
-                                if let sts {
-                                    Text(revealed ? Format.money(sts.freeMinor, sts.currency) : masked(sts.currency))
-                                        .contentTransition(.numericText())
-                                        // Neutral under the mask: red would answer as loudly as the digits.
-                                        .foregroundStyle(!revealed ? Palette.ink3 : sts.freeMinor < 0 ? Palette.deny : Palette.ink)
-                                } else {
-                                    Text(masked("USD")).redacted(reason: .placeholder).foregroundStyle(Palette.ink3)
-                                }
-                            }
-                            .font(Typeface.display(36))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        }
-                        Spacer(minLength: 4)
-                        if revealed {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Palette.ink3)
-                                .rotationEffect(.degrees(expanded ? 180 : 0))
-                                .padding(.top, 2)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(!revealed ? "Safe to spend, hidden. Double-tap to reveal."
-                    : "Safe to spend, \(sts.map { Format.money($0.freeMinor, $0.currency) } ?? "")")
-                .accessibilityHint(revealed ? (expanded ? "Hides the breakdown" : "Shows how this is calculated") : "")
-
-                // The banking-app eye: reveal for as long as you're looking, no longer.
-                Button {
-                    Haptics.tap()
-                    if revealed {
-                        withAnimation(.easeOut(duration: 0.18)) { revealed = false; expanded = false }
-                    } else {
-                        reveal {}
-                    }
-                } label: {
-                    Image(systemName: revealed ? "eye.slash" : "eye")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Palette.ink3)
-                        .frame(width: 32, height: 28)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(revealed ? "Hide the amount" : "Reveal the amount")
-            }
-
-            if let sts {
-                if !revealed {
-                    Text("Hidden. Tap to reveal.")
-                        .font(Typeface.body(14))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 8)
-                } else {
-                    // Harmony's read, in the tone of the answer; the mark says who is speaking.
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        HarmonyFace(size: 20).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
-                        Text(sts.summary)
-                    }
-                    .font(Typeface.body(14))
-                    .foregroundStyle(toneColor(sts))
-                    .padding(.top, 8)
-                    .transition(.opacity)
-                }
-
-                if expanded && revealed {
-                    breakdown(sts)
-                        .padding(.top, 14)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                } else {
-                    Text(footnote(sts))
-                        .font(Typeface.body(14))
-                        .foregroundStyle(Palette.ink3)
-                        .monospacedDigit()
-                        .padding(.top, 8)
-                    if sts.breakdown.sleepingMinor > 0 {
-                        Label("\(amount(sts.breakdown.sleepingMinor, sts.currency)) sleeping on it", systemImage: "moon")
-                            .font(Typeface.body(14))
-                            .foregroundStyle(Palette.seal)
-                            .padding(.top, 4)
-                    }
-                }
-            }
+        VStack(spacing: 0) {
+            till.zIndex(1)
+            tape.padding(.horizontal, 12).padding(.top, -10)
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Palette.surface)
-                .shadow(color: Palette.ink.opacity(0.06), radius: 14, y: 6)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Palette.hairline, lineWidth: 1)
-        )
         // Behind Face ID, the figure doesn't outlive leaving the app.
         .onChange(of: scenePhase) { _, phase in
             if phase == .background && requireAuth { revealed = false; expanded = false }
@@ -148,6 +46,126 @@ struct SafeToSpendCard: View {
         }
     }
 
+    /// The counter itself: a walnut case with the figure in its window.
+    private var till: some View {
+        // The figure: tap to reveal it, then tap again for the arithmetic.
+        Button {
+            Haptics.tap()
+            if !revealed { reveal {} } else { withAnimation(.snappy(duration: 0.24)) { expanded.toggle() } }
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Overline(text: overline, color: Self.engraved)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if revealed {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Self.engraved)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.trailing, 36) // the eye's corner
+                .frame(minHeight: 24)
+                TillCounter(
+                    figure: revealed ? sts.map { Format.money($0.freeMinor, $0.currency) } : nil,
+                    symbol: symbol(sts?.currency ?? "USD"), negative: (sts?.freeMinor ?? 0) < 0)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(!revealed ? "Safe to spend, hidden. Double-tap to reveal."
+            : "Safe to spend, \(sts.map { Format.money($0.freeMinor, $0.currency) } ?? "")")
+        .accessibilityHint(revealed ? (expanded ? "Hides the breakdown" : "Shows how this is calculated") : "")
+        // The banking-app eye: reveal for as long as you're looking, no longer.
+        .overlay(alignment: .topTrailing) {
+            Button {
+                Haptics.tap()
+                if revealed {
+                    withAnimation(.easeOut(duration: 0.18)) { revealed = false; expanded = false }
+                } else {
+                    reveal {}
+                }
+            } label: {
+                Image(systemName: revealed ? "eye.slash" : "eye")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Self.engraved)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(revealed ? "Hide the amount" : "Reveal the amount")
+            .padding(.top, 4)
+            .padding(.trailing, 6)
+        }
+        .background {
+            Walnut()
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(
+            LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom),
+            lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.22), radius: 9, y: 5)
+    }
+
+    private static let engraved = Color(red: 0.97, green: 0.90, blue: 0.76)
+
+    /// The slip the till feeds out: Harmony's read, and the sum line by line.
+    private var tape: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let sts {
+                if !revealed {
+                    Text("Hidden. Tap to reveal.")
+                        .font(Typeface.body(14))
+                        .foregroundStyle(Palette.ink3)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { Haptics.tap(); reveal {} }
+                } else {
+                    // Harmony's read, in the tone of the answer; the mark says who is speaking.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        HarmonyFace(size: 20).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+                        Text(sts.summary)
+                    }
+                    .font(Typeface.body(14))
+                    .foregroundStyle(toneColor(sts))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+
+                    if expanded {
+                        breakdown(sts)
+                            .padding(.top, 12)
+                            .transition(.opacity)
+                    } else {
+                        Text(footnote(sts))
+                            .font(Typeface.body(13))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .foregroundStyle(Palette.ink3)
+                            .monospacedDigit()
+                            .padding(.top, 6)
+                        if sts.breakdown.sleepingMinor > 0 {
+                            Label("\(Format.money(sts.breakdown.sleepingMinor, sts.currency)) sleeping on it", systemImage: "moon")
+                                .font(Typeface.body(13))
+                                .foregroundStyle(Palette.seal)
+                                .padding(.top, 4)
+                        }
+                    }
+                }
+            } else {
+                Text(" ").font(Typeface.body(14))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 19)
+        .padding(.bottom, 16)
+        .background(SlipShape(tooth: 6).fill(Palette.surface).shadow(color: .black.opacity(0.1), radius: 5, y: 3))
+    }
+
     /// Show the figure, asking for Face ID first when Settings says to.
     private func reveal(then: @escaping () -> Void) {
         guard requireAuth, !revealed else {
@@ -169,20 +187,14 @@ struct SafeToSpendCard: View {
         return "Safe to spend · through \(end.formatted(.dateTime.month(.abbreviated).day()))"
     }
 
-    private func masked(_ currency: String) -> String {
-        let symbol = Format.money(0, currency).filter { !$0.isNumber && $0 != "." && $0 != "," }
-        return "\(symbol)••••"
-    }
-
-    /// A figure, or its mask: "$••••" keeps the shape without the digits.
-    private func amount(_ minor: Int, _ currency: String) -> String {
-        revealed ? Format.money(minor, currency) : masked(currency)
+    private func symbol(_ currency: String) -> String {
+        Format.money(0, currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
     }
 
     private func footnote(_ s: SafeToSpend) -> String {
         let b = s.breakdown
-        let approved = b.cashCommittedMinor > 0 ? " · \(amount(b.cashCommittedMinor, s.currency)) approved" : ""
-        return "\(amount(b.upcomingBillsMinor, s.currency)) bills · \(amount(b.savingsMinor, s.currency)) saved\(approved) this month"
+        let approved = b.cashCommittedMinor > 0 ? " · \(Format.money(b.cashCommittedMinor, s.currency)) approved" : ""
+        return "\(Format.money(b.upcomingBillsMinor, s.currency)) bills · \(Format.money(b.savingsMinor, s.currency)) saved\(approved) this month"
     }
 
     private func toneColor(_ s: SafeToSpend) -> Color {
@@ -198,13 +210,13 @@ struct SafeToSpendCard: View {
     private func breakdown(_ s: SafeToSpend) -> some View {
         let b = s.breakdown
         VStack(spacing: 0) {
-            Rule().padding(.bottom, 6)
+            SlipRule().padding(.bottom, 6)
             line("Income", b.incomeMinor, s.currency, kind: .add)
             line("Recurring", b.upcomingBillsMinor, s.currency, kind: .sub, estimate: b.upcomingBillsEstimated)
             line("Saved", b.savingsMinor, s.currency, kind: .sub)
             line("Approved", b.cashCommittedMinor, s.currency, kind: .sub)
             line("Spent", b.cashSpentMinor, s.currency, kind: .sub)
-            Rule().padding(.vertical, 6)
+            SlipRule().padding(.vertical, 6)
             line("Free to spend", s.freeMinor, s.currency, kind: .total)
             if b.reservedMinor > 0 {
                 plain("Reserved for pending", "−" + Format.money(b.reservedMinor, s.currency), Palette.pending).padding(.top, 6)

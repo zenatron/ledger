@@ -18,7 +18,11 @@ struct PurchaseRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        // At the largest text the figure gets its own line rather than squeezing the name.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        layout {
             PurchaseThumb(item: item)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -43,8 +47,8 @@ struct PurchaseRow: View {
                     .font(Typeface.body(15))
                     .lineLimit(lines)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 3) {
+            if !large { Spacer(minLength: 8) }
+            VStack(alignment: large ? .leading : .trailing, spacing: 3) {
                 Text(Format.money(item.amountMinor, item.currency))
                     .font(Typeface.body(17, .semibold))
                     .monospacedDigit()
@@ -57,6 +61,7 @@ struct PurchaseRow: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -104,6 +109,46 @@ struct PurchaseRow: View {
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: since), to: cal.startOfDay(for: .now)).day ?? 0
         return days <= 0 ? "asked today" : "waiting \(days) \(days == 1 ? "day" : "days")"
+    }
+}
+
+/// A request as a slip of paper waiting on the desk for its stamp.
+struct DecisionSlip: View {
+    let item: PurchaseItem
+    let staleAfterHours: Int
+    var verdict: Verdict?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        PurchaseRow(item: item, staleAfterHours: staleAfterHours, place: .todo)
+            .padding(.horizontal, 12)
+            .padding(.top, 9)
+            .padding(.bottom, 13)
+            .background(SlipShape(tooth: 5).fill(Palette.surface).shadow(color: .black.opacity(0.12), radius: 4, y: 2))
+            .overlay {
+                if let verdict {
+                    StampMark(verdict: verdict)
+                        .scaleEffect(0.55)
+                        .transition(still ? .opacity : .scale(scale: 1.7).combined(with: .opacity))
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+/// Slips sit apart on the desk; ordinary rows are ruled.
+struct TodoRowStyle: ViewModifier {
+    let slip: Bool
+
+    func body(content: Content) -> some View {
+        if slip {
+            content
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        } else {
+            content.ledgerRowStyle()
+        }
     }
 }
 
