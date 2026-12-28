@@ -3,7 +3,7 @@ its three states, the sign-in still life (Harmony on a closed ledger) and the
 coin dish the widget shows.
 
 python desk.py <out> [names] [size] [samples]
-then: desk-catalog.sh <out> to file them in the app and the widget."""
+all.sh files them in the app and the widget."""
 import os, random, sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)

@@ -2,20 +2,11 @@
 lid a paused pail wears, the coin that drops in, and the calendar's binding ring.
 
 python plan.py <out> [what,...] [size] [samples]     what: pig, lid, coin, ring
-Then `plan.py <out> --catalog` turns the PNGs in <out> into Resources/Objects.xcassets.
+all.sh files them in the app.
 """
 import os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 out = os.path.abspath(sys.argv[1])
-if '--catalog' in sys.argv:
-    import subprocess, glob
-    cat = os.path.join(HERE, '../../Ledger/Resources/Objects.xcassets')
-    for f in glob.glob(f'{out}/*.png'):
-        n = os.path.basename(f)[:-4]; d = f'{cat}/{n}.imageset'; os.makedirs(d, exist_ok=True)
-        subprocess.run(['sips', '-s', 'format', 'heic', '-s', 'formatOptions', '60', f, '--out', f'{d}/{n}.heic'], check=True, capture_output=True)
-        open(f'{d}/Contents.json', 'w').write('{"images":[{"filename":"%s.heic","idiom":"universal"}],"info":{"author":"xcode","version":1}}\n' % n)
-    sys.exit()
-
 sys.path.insert(0, HERE)
 from studio import *
 
