@@ -83,6 +83,10 @@ struct MemberEditSheet: View {
                     Text("Always").tag("always")
                 }
                 .pickerStyle(.segmented)
+                ApprovalGate(mode: mode,
+                             figure: MoneyField.isPositive(threshold)
+                                ? Format.money(MoneyField.minor(threshold, currency), currency) : nil)
+                    .padding(.vertical, 6)
                 if mode == "threshold" {
                     HStack {
                         Text("Ask above").foregroundStyle(Palette.ink3)
@@ -104,7 +108,7 @@ struct MemberEditSheet: View {
                 if mode != "none" {
                     Overline(text: "Charged to a bucket").padding(.top, 10)
                     Picker("Bucket charges", selection: $bucketCharges) {
-                        Text("Workspace default").tag("inherit")
+                        Text("Default").tag("inherit")
                         Text("Skip").tag("skip")
                         Text("Ask").tag("require")
                     }
@@ -132,14 +136,19 @@ struct MemberEditSheet: View {
                                     Text(a.displayName).font(Typeface.body(17)).foregroundStyle(Palette.ink)
                                     if a.role == "owner" { StateChip(text: "Owner", color: accent, filled: true) }
                                     Spacer()
-                                    Image(systemName: approvers.contains(a.id) ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(approvers.contains(a.id) ? accent : Palette.ink4)
+                                    if approvers.contains(a.id) {
+                                        RubberStamp(text: "Approves", color: Palette.approve).padding(.top, -2)
+                                    } else {
+                                        Circle().strokeBorder(Palette.ink4, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                                            .frame(width: 26, height: 26)
+                                    }
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(RowPressStyle())
+                            .accessibilityAddTraits(approvers.contains(a.id) ? .isSelected : [])
                         }
                     }
                 }
@@ -223,6 +232,66 @@ struct MemberEditSheet: View {
         ]
         if mode == "threshold" { f["threshold"] = .one(threshold) }
         await run("policy", f)
+    }
+}
+
+/// The rule as a beam you can read at a glance: what goes straight through on
+/// the left, what stops and asks on the right, and a brass marker between.
+private struct ApprovalGate: View {
+    let mode: String
+    let figure: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
+        layout {
+            if mode != "always" {
+                zone(mode == "none" ? "Everything goes through" : "Up to \(figure ?? "the amount") goes through",
+                     Palette.approve, "checkmark")
+            }
+            if mode == "threshold" {
+                marker.accessibilityHidden(true)
+            }
+            if mode != "none" {
+                zone(mode == "always" ? "Everything asks first" : "Above it asks first", Palette.pending, "hand.raised.fill")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(7)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(LinearGradient(colors: [Color(red: 0.52, green: 0.33, blue: 0.18), Color(red: 0.29, green: 0.16, blue: 0.08)],
+                                 startPoint: .top, endPoint: .bottom))
+            .shadow(color: .black.opacity(0.18), radius: 5, y: 3))
+        .animation(still ? nil : .easeOut(duration: 0.2), value: mode)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func zone(_ words: String, _ tint: Color, _ symbol: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .bold)).foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(words)
+                .font(Typeface.body(14, .semibold, relativeTo: .subheadline))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surface)
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.13))
+        }
+    }
+
+    private var marker: some View {
+        Capsule()
+            .fill(LinearGradient(colors: [Color(red: 0.98, green: 0.84, blue: 0.5), Color(red: 0.66, green: 0.46, blue: 0.15)],
+                                 startPoint: .leading, endPoint: .trailing))
+            .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 9,
+                   maxHeight: textSize.isAccessibilitySize ? 9 : .infinity)
     }
 }
 

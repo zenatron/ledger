@@ -8,6 +8,8 @@ import SwiftUI
 struct MembersScreen: View {
     @Environment(Session.self) private var session
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var page: MembersPage?
     @State private var errorText: String?
     @State private var inviting = false
@@ -16,19 +18,13 @@ struct MembersScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 28) {
                 if let p = page {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         SectionHeader(title: "People", count: p.members.count)
-                        CardStack(inset: 72) {
-                            ForEach(p.members) { m in
-                                Button { if p.isOwner { editing = m.id } } label: { memberRow(m, p) }
-                                    .buttonStyle(RowPressStyle())
-                                    .disabled(!p.isOwner)
-                            }
-                        }
+                        badges(p)
                         if p.isOwner {
-                            Text("Tap someone to change their role, their access, or what needs approval.")
+                            Text("Tap a badge to change their role, their access, or what needs approval.")
                                 .font(Typeface.body(13))
                                 .foregroundStyle(Palette.ink3)
                                 .padding(.horizontal, 4)
@@ -53,33 +49,40 @@ struct MembersScreen: View {
         .refreshable { await load() }
     }
 
-    private func memberRow(_ m: MembersPage.Member, _ p: MembersPage) -> some View {
-        HStack(spacing: 14) {
-            Circle()
-                .fill(accent.opacity(0.16))
-                .overlay(Text(String(m.displayName.prefix(1)).uppercased()).font(Typeface.display(17)).foregroundStyle(accent))
-                .frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(m.displayName + (m.id == p.viewerMemberId ? " (you)" : ""))
-                        .font(Typeface.body(17))
-                        .foregroundStyle(Palette.ink)
-                    StateChip(text: m.role.capitalized, color: m.role == "owner" ? accent : Palette.ink3, filled: m.role == "owner")
-                    if m.status != "active" { StateChip(text: m.status.capitalized) }
-                }
-                Text(policy(m, p.currency)).font(Typeface.body(14)).foregroundStyle(Palette.ink3)
-                if let a = m.allowance {
-                    Text("Allowance: \(Format.money(a.amountMinor, p.currency)) · \(a.cadence.lowercased()) · \(Format.money(a.balanceMinor, p.currency)) left")
-                        .font(Typeface.body(13))
-                        .foregroundStyle(Palette.ink3)
+    /// Everyone's badge, two to a row, or one when the type is very large.
+    private func badges(_ p: MembersPage) -> some View {
+        let across = textSize.isAccessibilitySize ? 1 : 2
+        return Grid(horizontalSpacing: 12, verticalSpacing: 14) {
+            ForEach(Array(stride(from: 0, to: p.members.count, by: across)), id: \.self) { i in
+                GridRow {
+                    ForEach(p.members[i..<min(i + across, p.members.count)]) { m in
+                        Button { editing = m.id } label: { badge(m, p) }
+                            .buttonStyle(LiftStyle())
+                            .disabled(!p.isOwner)
+                    }
+                    // An odd one out keeps its width.
+                    if across == 2 && i + 1 == p.members.count { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                 }
             }
-            Spacer()
-            if p.isOwner { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink4) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
+    }
+
+    private func badge(_ m: MembersPage.Member, _ p: MembersPage) -> some View {
+        let owner = m.role == "owner"
+        let off = m.status != "active"
+        return NameBadge(name: m.displayName + (m.id == p.viewerMemberId ? " (you)" : ""),
+                         role: m.role.capitalized, band: owner ? accent : Palette.ink2) {
+            Text(policy(m, p.currency))
+                .font(Typeface.body(15, .medium))
+                .foregroundStyle(Palette.ink)
+            if let a = m.allowance {
+                Text("Allowance: \(Format.money(a.amountMinor, p.currency)) · \(a.cadence.lowercased()) · \(Format.money(a.balanceMinor, p.currency)) left")
+                    .font(Typeface.body(13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink3)
+            }
+            if off { RubberStamp(text: m.status == "disabled" ? "Access off" : m.status.capitalized) }
+        }
     }
 
     private func policy(_ m: MembersPage.Member, _ currency: String) -> String {
@@ -101,6 +104,7 @@ struct MembersScreen: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .frame(minHeight: 44)
                 .padding(.trailing, p.invites.isEmpty ? 0 : 8)
             }
             if p.invites.isEmpty {
@@ -109,31 +113,14 @@ struct MembersScreen: View {
                     .foregroundStyle(Palette.ink3)
                     .padding(.horizontal, 4)
             } else {
-                CardStack {
-                    ForEach(p.invites, id: \.code) { i in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(i.code)
-                                    .font(.system(size: 20, weight: .semibold, design: .monospaced))
-                                    .tracking(2)
-                                    .foregroundStyle(i.code == newCode ? accent : Palette.ink)
-                                    .textSelection(.enabled)
-                                if let at = i.expiresAt {
-                                    Text("Expires \(Format.day(at))").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
-                                }
-                            }
-                            Spacer()
-                            ShareLink(item: "Join our Ledger with the code \(i.code)") {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .accessibilityLabel("Share code")
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                    }
+                ForEach(p.invites, id: \.code) { i in
+                    InviteTicket(code: i.code, household: session.me?.workspace.name,
+                                 expires: i.expiresAt, fresh: i.code == newCode)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
         }
+        .animation(still ? nil : .easeOut(duration: 0.3), value: p.invites.map(\.code))
     }
 
     private func load() async {
@@ -527,14 +514,19 @@ nonisolated struct SecurityEvent: Decodable, Sendable, Identifiable {
 struct AppearanceScreen: View {
     let me: Me
     @Environment(Session.self) private var session
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(AppTheme.key) private var theme = AppTheme.system.rawValue
     @State private var accentHex: String?
     @State private var errorText: String?
 
+    private var chosen: String { (accentHex ?? me.workspace.accent).uppercased() }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Overline(text: "Theme").padding(.bottom, 10)
+                lamp
                 Picker("Theme", selection: $theme) {
                     ForEach(AppTheme.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
@@ -544,13 +536,9 @@ struct AppearanceScreen: View {
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 8)
 
-                Overline(text: "Workspace accent").padding(.top, 28).padding(.bottom, 12)
+                Overline(text: "Workspace accent").padding(.top, 32).padding(.bottom, 12)
                 if me.member.role == "owner" {
-                    ColorSwatches(hex: Binding(get: { accentHex ?? me.workspace.accent }, set: { new in
-                        guard let new else { return }
-                        accentHex = new
-                        Task { await setAccent(new) }
-                    }))
+                    tins
                     Text("Everyone in \(me.workspace.name) sees it, on the web and here.")
                         .font(Typeface.body(13))
                         .foregroundStyle(Palette.ink3)
@@ -568,6 +556,68 @@ struct AppearanceScreen: View {
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: theme)
+        .sensoryFeedback(.selection, trigger: accentHex)
+    }
+
+    /// Lit by day, out by night: it follows what the screen is actually doing.
+    /// A tap pulls its chain.
+    private var lamp: some View {
+        let lit = scheme == .light
+        return ZStack {
+            // The pool of light it throws.
+            Ellipse()
+                .fill(RadialGradient(colors: [Color(red: 1, green: 0.76, blue: 0.3).opacity(0.55), .clear],
+                                     center: .center, startRadius: 0, endRadius: 130))
+                .frame(width: 300, height: 130)
+                .offset(y: 54)
+                .opacity(lit ? 1 : 0)
+            Image(lit ? "set-lamp-on" : "set-lamp-off")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 210, height: 210)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 200)
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { theme = (lit ? AppTheme.dark : .light).rawValue }
+        .animation(still ? nil : .easeOut(duration: 0.2), value: lit)
+        .accessibilityHidden(true)
+    }
+
+    /// The accents as tins of paint; the brush lies across the one in use.
+    private var tins: some View {
+        let across = textSize.isAccessibilitySize ? 3 : 5
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: across), spacing: 8) {
+            ForEach(Array(ColorSwatches.accents.enumerated()), id: \.offset) { i, c in
+                let on = chosen == c
+                Button {
+                    guard !on else { return }
+                    accentHex = c
+                    Task { await setAccent(c) }
+                } label: {
+                    VStack(spacing: 0) {
+                        Image("set-tin-\(c.dropFirst())\(on ? "-on" : "")")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 64)
+                        Text(ColorSwatches.names[i])
+                            .font(Typeface.body(11, on ? .bold : .regular, relativeTo: .caption2))
+                            .foregroundStyle(on ? Palette.ink : Palette.ink3)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(on ? Palette.surfaceHi : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(LiftStyle())
+                .accessibilityLabel(ColorSwatches.names[i])
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 
     private func setAccent(_ hex: String) async {

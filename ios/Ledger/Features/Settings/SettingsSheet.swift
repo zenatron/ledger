@@ -8,6 +8,7 @@ struct SettingsSheet: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(AppTheme.key) private var theme = AppTheme.system.rawValue
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var confirmSignOut = false
@@ -24,29 +25,29 @@ struct SettingsSheet: View {
                     if Push.shared.awaiting > 0 { attention }
 
                     section("Workspace") {
-                        link("Members", value: "\(me.members.count)", symbol: "person.2") { MembersScreen() }
-                        link("Categories", value: "\(me.categories.count)", symbol: "square.on.circle") { CategoriesScreen() }
-                        link("Harmony", symbol: nil) { HarmonySettingsScreen() }
-                        link("Advanced", symbol: "gearshape") { AdvancedScreen() }
+                        link("Members", value: "\(me.members.count)", art: "members") { MembersScreen() }
+                        link("Categories", value: "\(me.categories.count)", art: "categories") { CategoriesScreen() }
+                        link("Harmony", art: nil) { HarmonySettingsScreen() }
+                        link("Advanced", art: "advanced") { AdvancedScreen() }
                         if isOwner {
-                            link("Security log", symbol: "exclamationmark.shield") { SecurityLogScreen() }
+                            link("Security log", art: "security") { SecurityLogScreen() }
                         }
                     }
 
                     section("Bank and assistants") {
-                        link("Reconcile", "Tick a bank statement against this ledger", symbol: "doc.badge.ellipsis",
+                        link("Reconcile", "Tick a bank statement against this ledger", art: "reconcile",
                              alpha: true) { ReconcileScreen(me: me) }
-                        link("Bank sync", "Bring in card and bank transactions, read-only", symbol: "building.columns",
+                        link("Bank sync", "Bring in card and bank transactions, read-only", art: "bank",
                              alpha: true) { BankSyncScreen() }
-                        link("API & MCP", "Connect Claude or another assistant", symbol: "point.3.connected.trianglepath.dotted",
+                        link("API & MCP", "Connect Claude or another assistant", art: "api",
                              alpha: true) { TokensScreen(me: me) }
                     }
 
                     section("This phone") {
-                        link("Notifications", symbol: "bell") { NotificationsScreen() }
-                        link("Appearance", value: (AppTheme(rawValue: theme) ?? .system).label, symbol: "paintpalette") { AppearanceScreen(me: me) }
+                        link("Notifications", art: "bell") { NotificationsScreen() }
+                        link("Appearance", value: (AppTheme(rawValue: theme) ?? .system).label, art: scheme == .dark ? "lamp-off" : "lamp-on") { AppearanceScreen(me: me) }
                         if Biometrics.available { faceIDRow }
-                        link("Help", symbol: "questionmark.circle") { HelpScreen() }
+                        link("Help", art: "helpbook") { HelpScreen() }
                     }
 
                     CardStack {
@@ -88,30 +89,15 @@ struct SettingsSheet: View {
 
     // MARK: pieces
 
-    /// Whose books these are: everyone in them, the household's name, and you.
+    /// Whose books these are, on their own plate, and you.
     private var household: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: -10) {
-                ForEach(me.members.prefix(5), id: \.id) { m in
-                    Text(String(m.name.prefix(1)).uppercased())
-                        .font(Typeface.display(20, relativeTo: .headline))
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the circle doesn't grow
-                        .foregroundStyle(Palette.paper)
-                        .frame(width: 48, height: 48)
-                        .background(Circle().fill(m.id == me.member.id ? accent : Palette.ink2))
-                        .overlay(Circle().strokeBorder(Palette.paper, lineWidth: 3))
-                }
-            }
-            .accessibilityHidden(true)
-            Text(me.workspace.name)
-                .font(Typeface.display(28, relativeTo: .title))
-                .foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 10) {
+            Nameplate(name: me.workspace.name)
             Text("You're \(me.member.name), \(isOwner ? "an owner" : "a \(me.member.role)")")
                 .font(Typeface.body(16))
                 .foregroundStyle(Palette.ink3)
+                .multilineTextAlignment(.center)
         }
-        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
     }
@@ -157,7 +143,7 @@ struct SettingsSheet: View {
             }
         })) {
             HStack(spacing: 14) {
-                tile("faceid")
+                Miniature(name: "lock", size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Biometrics.name) to show Safe to Spend").font(Typeface.body(17)).foregroundStyle(Palette.ink)
                     Text("Asks before the figure is revealed, hides it again when you leave the app, and masks it on the widget.")
@@ -167,7 +153,8 @@ struct SettingsSheet: View {
             }
         }
         .tint(accent)
-        .padding(.horizontal, 16)
+        .padding(.leading, 12)
+        .padding(.trailing, 16)
         .padding(.vertical, 12)
     }
 
@@ -180,25 +167,17 @@ struct SettingsSheet: View {
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Overline(text: title).padding(.horizontal, 4)
-            CardStack(inset: 60) { content() }
+            CardStack(inset: 74) { content() }
         }
     }
 
-    private func tile(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 17))
-            .foregroundStyle(Palette.ink2)
-            .frame(width: 30, height: 30)
-            .accessibilityHidden(true)
-    }
-
     /// A row says what's behind it only when its name doesn't, and its current
-    /// value when it has one. No symbol means it's Harmony's, who has a face.
-    private func link<D: View>(_ title: String, _ subtitle: String? = nil, value: String? = nil, symbol: String?,
+    /// value when it has one. No art means it's Harmony's, who has a face.
+    private func link<D: View>(_ title: String, _ subtitle: String? = nil, value: String? = nil, art: String?,
                                alpha: Bool = false, @ViewBuilder destination: () -> D) -> some View {
         NavigationLink { destination() } label: {
             HStack(spacing: 14) {
-                if let symbol { tile(symbol) } else { HarmonyFace(size: 30) }
+                if let art { Miniature(name: art, size: 48) } else { HarmonyFace(size: 38).frame(width: 48) }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(title).font(Typeface.body(17)).foregroundStyle(Palette.ink)
@@ -215,9 +194,9 @@ struct SettingsSheet: View {
                 if let value, !textSize.isAccessibilitySize { Text(value).font(Typeface.body(16)).monospacedDigit().foregroundStyle(Palette.ink3) }
                 Chevron()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .frame(minHeight: 50)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(minHeight: 60)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
