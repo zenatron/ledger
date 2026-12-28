@@ -19,6 +19,7 @@ import {
 	resumeBucket,
 	updateBucket
 } from '$lib/repo/buckets';
+import { listMembers } from '$lib/repo/workspaces';
 import * as bucketPage from '../../../../routes/w/[workspace]/buckets/handlers';
 import {
 	calArg,
@@ -440,6 +441,30 @@ export const bucketsTools: McpTool[] = [
 				.map((d) => days.indexOf(String(d)) + 1)
 				.filter(Boolean)
 				.map(String);
+
+			// Saving it again restarts the schedule, which on a top-up day pays twice.
+			const has = (await listBuckets(ctx.db, ctx.authed.workspace.id, null)).find(
+				(b) => b.bucket.memberId === member.id && b.bucket.isAllowance
+			);
+			const rows = await listMembers(ctx.db, ctx.authed.workspace.id);
+			const rule = rows.find((r) => r.member.id === member.id)?.member.approvalPolicy;
+			const restated = ['start_date', 'day_of_month', 'weekdays'].every(
+				(k) => args[k] === undefined
+			);
+			if (has && restated && (rule as ApprovalPolicy | undefined)?.own_buckets_only === true) {
+				const now = parseRRule(has.bucket.rrule);
+				const every = int(args, 'interval', 1, 1, 52);
+				if (
+					has.bucket.amountMinor === amount.minor &&
+					now.freq === freq &&
+					now.interval === every
+				) {
+					return {
+						text: `${member.name}'s allowance is already ${amount.format()}, ${freq}. Nothing changed.`,
+						isError: true
+					};
+				}
+			}
 			return webAction(
 				ctx,
 				bucketPage.actions.allowance,
