@@ -399,16 +399,21 @@
 			<Sparkles class="h-4 w-4" style="color: var(--ws-accent)" /> How AI assistance works
 		</h2>
 		<p class="mt-2 text-[13px] leading-relaxed" style="color: var(--ink-2)">
-			Harmony works entirely on plain arithmetic and pattern matching. You can optionally let a
-			language model help with the fuzzy parts, like reading a cryptic bank line into a merchant
-			name or suggesting a category. It can only
-			<strong style="color: var(--ink)">suggest</strong>: it cannot approve a purchase, move money,
-			or decide your Safe to Spend. Every suggestion is checked against the app's own options before
-			you see it.
+			On its own, Harmony answers from a built-in grammar: plain arithmetic and pattern matching.
+			Connect a language model and you can ask in your own words. It looks things up across the
+			ledger as the person asking, and can prepare changes for them.
+			<strong style="color: var(--ink)">Nothing changes until that person confirms</strong>, and the
+			usual permissions and approval rules still apply. It can also help with fuzzy jobs, like
+			reading a cryptic bank line into a merchant name.
+		</p>
+		<p class="mt-2 text-[13px] leading-relaxed" style="color: var(--ink-2)">
+			With a model on your own machine, nothing leaves it. With an outside provider, the question,
+			the recent conversation and the entries looked up to answer it (names, amounts, shops, notes)
+			are sent there. Gifts hidden from you are never sent on your behalf.
 		</p>
 		<p class="mt-2 text-[13px] leading-relaxed" style="color: var(--ink-3)">
-			Leave it <strong style="color: var(--ink-2)">Off</strong> and nothing changes: Harmony keeps using
-			the deterministic parsing it already ships with.
+			Leave it <strong style="color: var(--ink-2)">Off</strong> and no model is contacted. Harmony keeps
+			answering from its built-in grammar.
 		</p>
 	</section>
 
@@ -434,11 +439,9 @@
 					<p class="text-[15px] font-medium" style="color: var(--ink)">Let a model help</p>
 					<p class="mt-0.5 text-[13px] leading-relaxed" style="color: var(--ink-3)">
 						{#if mode === 'off'}
-							Off. Harmony uses the deterministic parsing it already ships with, and no model is
-							contacted.
+							Off. Harmony answers from its built-in grammar, and no model is contacted.
 						{:else}
-							On for the fuzzy parts only. Every suggestion is checked against the app's own options
-							before you see it.
+							On. Harmony can look things up to answer, and prepare changes for you to confirm.
 						{/if}
 					</p>
 				</div>
@@ -467,10 +470,11 @@
 					/>
 					<p class="mt-2 text-[12px] leading-relaxed" style="color: var(--ink-3)">
 						{#if mode === 'local'}
-							A model on your own machine over the Ollama API. Nothing leaves your server.
+							A model on your own machine over the Ollama API. Nothing leaves it. For looking things
+							up and preparing changes, pick one labelled “tools”.
 						{:else}
-							Any OpenAI-compatible API. Text you send is processed by a third party, so use this
-							only if you're comfortable with that trade.
+							Any OpenAI-compatible API. Questions, recent conversation and looked-up entries are
+							sent to that provider, so use this only if you're comfortable with that.
 						{/if}
 					</p>
 				</div>
@@ -632,8 +636,8 @@
 	<section class="card flex items-start gap-2.5 p-4" style="color: var(--ink-3)">
 		<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0" style="color: var(--approve)" />
 		<p class="text-[12px] leading-relaxed">
-			Whatever you choose, the model can only make suggestions. It cannot approve, spend, or change
-			a number on its own, and the app runs exactly the same with it turned off.
+			Whatever you choose, a model cannot approve, spend or change anything by itself: it can only
+			prepare it for a person to confirm. The app works fully with it turned off.
 		</p>
 	</section>
 </div>
