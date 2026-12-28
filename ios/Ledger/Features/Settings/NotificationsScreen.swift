@@ -11,6 +11,7 @@ struct NotificationsScreen: View {
     @State private var prefs: NotificationPrefs?
     @State private var systemAllowed: Bool?
     @State private var errorText: String?
+    @State private var rung = 0
 
     var body: some View {
         ScrollView {
@@ -36,6 +37,15 @@ struct NotificationsScreen: View {
                 }
 
                 if let prefs {
+                    DeskBell(rung: rung, muted: systemAllowed == false)
+                    Text(systemAllowed == false ? "Silent until iOS allows them"
+                         : "\(prefs.events.filter(\.push).count) of \(prefs.events.count) kinds reach this phone")
+                        .font(Typeface.body(15, .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 24)
+
                     Overline(text: "Push to this phone").padding(.leading, 4).padding(.bottom, 10)
                     CardStack {
                         ForEach(prefs.events) { e in
@@ -108,6 +118,7 @@ struct NotificationsScreen: View {
         // Optimistic: the switch moves now, and moves back if the server says no.
         p.events = p.events.map { $0.id == id ? .init(id: $0.id, label: $0.label, push: on) : $0 }
         prefs = p
+        if on { rung += 1 }
         do {
             let _: ActionOK = try await api.post("notifications", json: PushPref(eventType: id, push: on))
             errorText = nil
@@ -130,6 +141,44 @@ struct NotificationsScreen: View {
             errorText = error.localizedDescription
             await load()
         }
+    }
+}
+
+/// The bell on the desk. Switching something on strikes it; muted by iOS, it
+/// sits grey.
+private struct DeskBell: View {
+    let rung: Int
+    let muted: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var down = false
+    @State private var tilt = 0.0
+
+    var body: some View {
+        Image(down ? "set-bell-down" : "set-bell")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 170, height: 170)
+            .saturation(muted ? 0 : 1)
+            .opacity(muted ? 0.55 : 1)
+            .rotationEffect(.degrees(tilt), anchor: .bottom)
+            .frame(maxWidth: .infinity)
+            .frame(height: 150)
+            .accessibilityHidden(true)
+            .task(id: rung) {
+                guard rung > 0, !muted else { return }
+                down = true
+                Haptics.thud()
+                if !still {
+                    for angle in [-3.0, 2.0, -1.0, 0] {
+                        withAnimation(.easeOut(duration: 0.07)) { tilt = angle }
+                        try? await Task.sleep(for: .milliseconds(70))
+                    }
+                } else {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                down = false
+                tilt = 0
+            }
     }
 }
 
