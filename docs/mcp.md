@@ -77,10 +77,15 @@ Ledger uses tokens only, so those cannot connect directly.
 
 ## What it offers
 
-- **Tools** to look up purchases, spending, budgets, safe to spend, buckets,
-  recurring charges, income and approvals, and to record and change them. A
-  client sees only the tools its token's permissions allow, and each is marked
-  read-only or destructive so the client knows when to ask you.
+- **Tools** to search and total purchases, compare periods, spot odd charges,
+  check what you can afford and what is coming, and read budgets, buckets,
+  recurring charges, income, statements and approvals. With the matching
+  permission it can also record and correct purchases, decide approvals, and
+  manage budgets, buckets, allowances, recurring charges, income, categories and
+  your own notifications. Categories, people, buckets and cards can be named in
+  words. A client sees only what its token's permissions allow, and each tool is
+  marked read-only or destructive so the client knows when to ask you. Owner-only
+  changes stay owner-only.
 - **Resources** you can attach to a conversation: `ledger://overview`,
   `categories`, `members`, `budgets`, `buckets`, `recurring`,
   `ledger://purchase/{id}` and `ledger://statement/{YYYY-MM}`.
