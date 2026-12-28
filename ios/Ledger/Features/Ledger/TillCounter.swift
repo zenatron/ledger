@@ -59,7 +59,11 @@ struct TillCounter: View {
                     let i = slot - pad
                     let digit: Int? = hidden && i < 0 ? 0 : i >= 0 && i < (parts?.digits.count ?? 0) ? parts?.digits[i] : nil
                     Drum(digit: digit, turn: hidden ? 3 + slot % 4 : 0, width: width, height: height, negative: negative && !hidden)
-                        .animation(still ? nil : .timingCurve(0.2, 0.75, 0.25, 1, duration: 0.42 + 0.05 * Double(slot)), value: hidden)
+                        // Only showing turns them. Hiding leaves the figure standing until the shutter is down,
+                        // so no other number is ever seen on the way.
+                        .animation(still ? nil : hidden ? .linear(duration: 0.01).delay(0.3)
+                            : .timingCurve(0.2, 0.75, 0.25, 1, duration: 0.42 + 0.05 * Double(slot)), value: hidden)
+                        .geometryGroup() // the turn's timing is the digits' alone; the drum moves with the till
                         .overlay { Shutter(open: !hidden, height: height) }
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     if let mark = marks[i] {
