@@ -17,6 +17,12 @@ export async function makeHousehold() {
 	const bucket = await ws.addBucket({ name: 'Travel', amountMinor: 5000n, rrule: RENT });
 	const otherBucket = await ws.addBucket({ name: 'Car', amountMinor: 2500n, rrule: RENT });
 	const rule = await ws.addRecurring({ itemName: 'Netflix', amountMinor: 1500n, rrule: RENT });
+	const endedRule = await ws.addRecurring({
+		itemName: 'Old gym',
+		amountMinor: 3000n,
+		rrule: RENT,
+		status: 'ended'
+	});
 	const income = await ws.addIncome({ amountMinor: 500_000n, receivedAt: NOW });
 	const pending = await ws.addPurchase({
 		memberId: partner,
@@ -99,6 +105,7 @@ export async function makeHousehold() {
 			bucket,
 			otherBucket,
 			rule,
+			endedRule,
 			income,
 			pending,
 			hiddenFromOwner,

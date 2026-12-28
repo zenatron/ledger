@@ -37,6 +37,9 @@ function sample(key: string, prop: Prop): unknown {
 		budget_id: ids.budget,
 		channel: 'ntfy',
 		repeat: 'monthly',
+		// Money already spent cannot be dated ahead.
+		spent_at: '2026-12-20',
+		date: '2026-12-20',
 		// Weekly, so that weekdays means something.
 		freq: 'weekly',
 		weekdays: ['mon'],
@@ -64,8 +67,11 @@ function sample(key: string, prop: Prop): unknown {
 
 const propsOf = (t: McpTool) =>
 	(t.inputSchema as { properties?: Record<string, Prop> }).properties ?? {};
-const argsFor = (t: McpTool) =>
-	Object.fromEntries(Object.entries(propsOf(t)).map(([k, p]) => [k, sample(k, p)]));
+const argsFor = (t: McpTool) => ({
+	...Object.fromEntries(Object.entries(propsOf(t)).map(([k, p]) => [k, sample(k, p)])),
+	// Only an ended rule can be deleted.
+	...(t.name === 'delete_recurring' ? { rule_id: h.ids.endedRule } : {})
+});
 
 /** Arguments the tool itself ignores alongside the other samples, or that only restate a default. */
 const NO_EFFECT: Record<string, string[]> = {
@@ -184,6 +190,66 @@ describe('cards say what will happen', () => {
 	it('strips characters that could rearrange a card', async () => {
 		const c = await card('log_purchase', { item: 'Tea\u202E\nApprove', amount: '1' });
 		expect(c.title).toBe('Log Tea Approve');
+	});
+});
+
+describe('the writes that are easy to get wrong', () => {
+	it('a bulk change: how many, which, and what it may set off', async () => {
+		const c = await card('recategorize_purchases', {
+			purchase_ids: [h.ids.pending, h.ids.sealedByOwner],
+			category_id: 'furniture'
+		});
+		expect(c.title).toBe('Change the category of 2 purchases');
+		expect(value(c.lines, 'Purchases')).toBe('Office chair, Surprise bike');
+		expect(value(c.lines, 'New category')).toBe('Furniture');
+		await expect(
+			card('recategorize_purchases', {
+				purchase_ids: [h.ids.pending, h.ids.hiddenFromOwner],
+				category_id: 'none'
+			})
+		).rejects.toThrow('Not found');
+	});
+
+	it('removals say they are for good, and what goes with them', async () => {
+		const p = await card('delete_purchase', { purchase_id: h.ids.pending });
+		expect(p.title).toBe('Remove Office chair for good');
+		expect(value(p.lines, 'After this')).toContain('can’t be undone');
+		expect(p.destructive).toBe(true);
+
+		const r = await card('delete_recurring', { rule_id: h.ids.endedRule });
+		expect(r.title).toBe('Delete Old gym for good');
+		expect(value(r.lines, 'Amount')).toBe('$30.00');
+		await expect(card('delete_recurring', { rule_id: h.ids.rule })).rejects.toThrow('End the rule');
+
+		const b = await card('remove_budget', { budget_id: h.ids.budget });
+		expect(b.title).toBe('Remove the Furniture budget');
+		expect(value(b.lines, 'Amount')).toBe('$80.00');
+		expect(value(b.lines, 'After this')).toContain('nothing put in its place');
+	});
+
+	it('an allowance says it rewrites who they have to ask', async () => {
+		const c = await card('set_allowance', { member_id: 'Sam', amount: '25' });
+		expect(c.title).toBe('Set Sam’s allowance');
+		expect(value(c.lines, 'Amount')).toBe('None → $25.00');
+		expect(value(c.lines, 'Approval rule')).toBe(
+			'Replaced. Spending from the allowance needs no asking. Everything else needs Owner to approve.'
+		);
+		expect(value(c.lines, 'Their buckets')).toContain('only charge their own');
+		await expect(card('set_allowance', { member_id: 'me', amount: '25' })).rejects.toThrow(
+			'Somebody else has to be able to approve'
+		);
+	});
+
+	it('owner-only changes are refused before there is a card to confirm', async () => {
+		const sam = await h.contextFor(h.ids.partner);
+		for (const [name, args] of [
+			['set_budget', { amount: '1' }],
+			['remove_budget', { budget_id: h.ids.budget }],
+			['delete_category', { category_id: h.ids.category }],
+			['set_allowance', { member_id: 'me', amount: '1' }]
+		] as const) {
+			await expect(card(name, args, sam), name).rejects.toThrow('owner');
+		}
 	});
 });
 

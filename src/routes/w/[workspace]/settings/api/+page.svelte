@@ -87,9 +87,13 @@
 			<Webhook class="h-4 w-4" style="color: var(--ws-accent)" /> Connect your assistant
 		</h2>
 		<p class="mt-1 text-[13px] leading-relaxed" style="color: var(--ink-3)">
-			Add this workspace as an <strong>MCP server</strong> in Claude, ChatGPT, or your editor, and ask
-			about your budget in plain language, like “how much did we spend on groceries?” or “log $40 at Trader
-			Joe’s”. It acts as you, so approvals and gift-mode seals still apply.
+			Add this workspace as an <strong>MCP server</strong> in Claude or your editor, and ask about your
+			budget in plain language, like “how much did we spend on groceries?” or “log $40 at Trader Joe’s”.
+			It acts as you, so approvals and gift-mode seals still apply.
+		</p>
+		<p class="mt-2 text-[13px] leading-relaxed" style="color: var(--ink-3)">
+			It can change things as soon as it decides to, so keep your app’s confirmations on and give a
+			token only the permissions it needs.
 		</p>
 		<div class="mt-3">
 			<span class="section-label mb-1.5 block">Server URL</span>
@@ -105,7 +109,8 @@
 				>
 			</div>
 			<p class="mt-1.5 text-[13px] leading-relaxed" style="color: var(--ink-3)">
-				Your assistant will ask for a token when you add this URL. Create one below and paste it in.
+				Give your app this URL and a token from below, sent as a bearer token. Apps that only offer
+				a sign-in can’t connect.
 			</p>
 		</div>
 	</div>

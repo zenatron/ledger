@@ -46,7 +46,7 @@ const PROMPTS: Prompt[] = [
 				month
 					? `Review our spending for ${month}. Read the resource ledger://statement/${month}, or search purchases between its first and last day.`
 					: 'Review our spending this month so far.',
-				'Compare it with the months before (spending_trend), check budgets, and name the three things most worth knowing. Keep it short.'
+				'Compare it with the months before (compare_periods, spending_trend), check budget_status and find_unusual_charges, and name the three things most worth knowing. Keep it short.'
 			);
 		}
 	},
@@ -58,7 +58,7 @@ const PROMPTS: Prompt[] = [
 		text: () =>
 			ask(
 				'Help us plan next month.',
-				'Look at the forecast, recurring charges, buckets, budgets and recent spending. Say what is already committed, what is free, and suggest budget changes with a reason for each.'
+				'Look at forecast, upcoming, list_recurring, list_buckets, budget_status and recent spending. Say what is already committed, what is free, and suggest budget changes with a reason for each.'
 			)
 	},
 	{
@@ -72,7 +72,7 @@ const PROMPTS: Prompt[] = [
 		text: ({ item, amount }) =>
 			ask(
 				`Can we afford this: ${item}, costing ${amount}?`,
-				'Check safe_to_spend, the next few months in the forecast, the relevant budget, and any bucket meant for it. Answer yes, no or not yet, then why.'
+				'Use check_affordability, the next few months in forecast, and any bucket meant for it. Answer yes, no or not yet, then why.'
 			)
 	},
 	{
@@ -83,7 +83,7 @@ const PROMPTS: Prompt[] = [
 		text: () =>
 			ask(
 				'Check our subscriptions and regular bills.',
-				'List recurring charges, group them by how often they land, and point out any that look duplicated, unused or newly expensive. Ask before ending or pausing any.'
+				'Use list_recurring for what each costs a month and a year and which changed price, and find_unusual_charges for doubles. Point out any that look duplicated, unused or newly expensive. Ask before ending or pausing any.'
 			)
 	},
 	{
