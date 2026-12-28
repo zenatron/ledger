@@ -6,11 +6,9 @@
  * single JSON objects (the spec permits this in place of an SSE stream), so the
  * endpoint stays an ordinary POST handler.
  */
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import { publishChange } from '$lib/infra/events/bus';
-import { purchase } from '$lib/db/schema';
+import { touchesSeal } from '$lib/server/seal-quiet';
 import pkg from '../../../../package.json';
-import { isUuid } from '$lib/uuid';
 import { annotationsFor } from './annotations';
 import { completePrompt, getPrompt, listPrompts } from './prompts';
 import {
@@ -78,33 +76,6 @@ const INSTRUCTIONS = [
 function toolTitle(tool: McpTool): string {
 	const words = tool.name.replaceAll('_', ' ');
 	return words[0].toUpperCase() + words.slice(1);
-}
-
-/**
- * Whether a write involves a gift still sealed. The "something changed" message
- * reaches every member, so for these it is not sent: even its timing would tell
- * the person the gift is for that something happened. Purchase operations send
- * their own, seal-filtered, event.
- */
-async function touchesSeal(ctx: ToolContext, args: Record<string, unknown>): Promise<boolean> {
-	if (Array.isArray(args.hide_from) && args.hide_from.length > 0) return true;
-	const ids = [args.purchase_id, ...(Array.isArray(args.purchase_ids) ? args.purchase_ids : [])]
-		.filter((v): v is string => typeof v === 'string')
-		.filter((v) => isUuid(v));
-	if (ids.length === 0) return false;
-	const sealed = await ctx.db
-		.select({ id: purchase.id })
-		.from(purchase)
-		.where(
-			and(
-				eq(purchase.workspaceId, ctx.authed.workspace.id),
-				inArray(purchase.id, ids),
-				gt(purchase.sealedUntil, ctx.now),
-				sql`cardinality(${purchase.sealedFromMemberIds}) > 0`
-			)
-		)
-		.limit(1);
-	return sealed.length > 0;
 }
 
 /** Postgres refusing a value as an id: the caller's mistake, not a fault. */
@@ -242,7 +213,9 @@ async function callTool(
 	if (!checked.ok) return ok(id, toolError(checked.message));
 	try {
 		// Asked before the call, which may remove what it is about.
-		const quiet = tool.scope === 'read' || (await touchesSeal(ctx, checked.args));
+		const quiet =
+			tool.scope === 'read' ||
+			(await touchesSeal(ctx.db, ctx.authed.workspace.id, checked.args, ctx.now));
 		const result = await tool.handler(ctx, checked.args);
 		// Open pages refresh, as they do after the same change through the app.
 		if (!quiet && !result.isError) publishChange(ctx.authed.workspace.id);

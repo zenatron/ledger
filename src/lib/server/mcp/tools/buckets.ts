@@ -321,6 +321,18 @@ export const bucketsTools: McpTool[] = [
 			const to = str(args, 'transfer_to');
 			const transferTo = to ? (await resolveBucket(ctx, to, { mine: true })).id : undefined;
 			try {
+				// An allowance only takes money as its rules allow, transfer or not.
+				if (transferTo) {
+					const [from, into] = await Promise.all([
+						loadOwnBucket(ctx.db, scopeOf(ctx), id),
+						loadOwnBucket(ctx.db, scopeOf(ctx), transferTo)
+					]);
+					if (from && into) {
+						const held = await bucketBalance(ctx.db, from.id);
+						const refusal = held > 0n ? refuseAllowanceChange(into, { depositMinor: held }) : null;
+						if (refusal) return { text: refusal, isError: true };
+					}
+				}
 				await archiveBucket(ctx.db, ctx.deps, scopeOf(ctx), id, { transferTo });
 				return {
 					text: transferTo

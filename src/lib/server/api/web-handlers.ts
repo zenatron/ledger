@@ -15,6 +15,7 @@ import { isActionFailure, isHttpError, isRedirect, json, type RequestEvent } fro
 import type { WorkspaceContext } from '$lib/ports/context';
 import type { ActionEvent, LoadEvent } from '$lib/ports/handlers';
 import { serverDeps } from '$lib/server/deps';
+import { touchesSeal } from '$lib/server/seal-quiet';
 import { publishChange } from '$lib/infra/events/bus';
 import { apiError, type ApiContext } from './v1';
 
@@ -81,6 +82,8 @@ export async function runAction(
 	}
 	const formRequest = new Request('http://api.local/', { method: 'POST', body: form });
 	const workspaceId = ctx.authed.workspace.id;
+	// A sealed purchase announces itself, to those it isn't hidden from only.
+	const quiet = await touchesSeal(ctx.db, workspaceId, { purchase_id: params.id }, ctx.now);
 	try {
 		const out = await actions[name](wsContextFor(ctx), {
 			request: formRequest,
@@ -98,7 +101,7 @@ export async function runAction(
 		}
 		if (!isRedirect(e)) throw e;
 	}
-	publishChange(workspaceId);
+	if (!quiet) publishChange(workspaceId);
 	return { ok: true };
 }
 

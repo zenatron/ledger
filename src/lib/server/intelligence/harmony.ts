@@ -46,7 +46,8 @@ import { rateLimitOk } from '$lib/server/rate-limit';
 import { TOOLS, toToolError, type ToolContext } from '$lib/server/mcp/tools';
 import { validateArgs } from '$lib/server/mcp/validate';
 import { describeCall } from '$lib/server/mcp/describe';
-import { runAgent, type AgentDeps, type HistoryTurn } from './agent';
+import { touchesSeal } from '$lib/server/seal-quiet';
+import { runAgent, stableJson, type Action, type AgentDeps, type HistoryTurn } from './agent';
 import { ledgerAnswer, type LedgerAnswer } from './answers';
 
 export const HISTORY_TURNS = 12;
@@ -204,6 +205,27 @@ function cleanHistory(raw: unknown): HistoryTurn[] {
 /** One model question at a time per member, and only so many a minute. */
 const inFlight = new Set<string>();
 
+/**
+ * What each card said when it was shown. Arguments alone don't fix what happens
+ * (an amount can be edited, a name can come to mean something else), so a
+ * confirm is refused if the card would now read differently.
+ */
+const shown = new Map<string, string>();
+const MAX_SHOWN = 2_000;
+const cardKey = (ctx: ToolContext, tool: string, args: Record<string, unknown>) =>
+	`${ctx.authed.member.id}:${tool}:${stableJson(args)}`;
+const cardFacts = (card: Pick<Action, 'title' | 'lines'>) =>
+	JSON.stringify([card.title, card.lines]);
+
+function remember(ctx: ToolContext, actions: Action[]) {
+	for (const a of actions) {
+		const key = cardKey(ctx, a.tool, a.args);
+		shown.delete(key);
+		shown.set(key, cardFacts(a));
+		if (shown.size > MAX_SHOWN) shown.delete(shown.keys().next().value!);
+	}
+}
+
 const fromLedger = (reply: Record<string, unknown>) => ({ ...reply, via: 'ledger' });
 
 export async function ask(
@@ -294,6 +316,7 @@ export async function ask(
 			readOnly: !showsActions
 		});
 		if (result) {
+			remember(ctx, result.actions);
 			return {
 				intent: 'answer',
 				answer: result.answer,
@@ -477,17 +500,23 @@ async function runTool(
 	const checked = harmony.validateArgs(tool, proposal.args);
 	if (!checked.ok) return refuse(checked.message);
 
-	// Asked first: afterwards the thing may no longer be there to describe.
-	const target =
-		(await harmony.describeCall(ctx, tool, checked.args).then(
-			(card) => card.target,
-			() => undefined
-		)) ?? TARGETS.find(([re]) => re.test(tool.name))![1];
 	try {
+		// Asked first: afterwards the thing may no longer be there to describe.
+		const before = shown.get(cardKey(ctx, tool.name, checked.args));
+		const card = await harmony.describeCall(ctx, tool, checked.args).catch((e) => {
+			if (before) throw e;
+			return undefined;
+		});
+		if (before && card && cardFacts(card) !== before) {
+			return refuse('That has changed since you were shown it. Ask again to see it as it is now.');
+		}
+		const target = card?.target ?? TARGETS.find(([re]) => re.test(tool.name))![1];
+		const workspaceId = ctx.authed.workspace.id;
+		const quiet = await touchesSeal(ctx.db, workspaceId, checked.args, ctx.now);
 		const result = await tool.handler(ctx, checked.args);
 		const answer = withoutIds(result.text);
 		if (result.isError) return refuse(answer);
-		publishChange(ctx.authed.workspace.id);
+		if (!quiet) publishChange(workspaceId);
 		return { intent: 'tool', answer, target };
 	} catch (e) {
 		const message = toToolError(e);
