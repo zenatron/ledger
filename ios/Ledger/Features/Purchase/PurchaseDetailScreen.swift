@@ -164,35 +164,49 @@ struct PurchaseDetailScreen: View {
     private var isMine: Bool { item.requester.memberId == me.member.id }
 
     private var request: some View {
-        VStack(spacing: 0) {
-            asker.padding(.top, 8)
-            if hasPhoto {
-                photos.padding(.top, 20)
-            } else {
-                mark.padding(.top, 28)
+        // At the largest text, what a yes would leave comes right after the
+        // figure, so it's clear of the buttons without scrolling.
+        let large = typeSize.isAccessibilitySize
+        return VStack(spacing: 0) {
+            asker.padding(.top, large ? 0 : 8)
+            if !large {
+                if hasPhoto {
+                    photos.padding(.top, 20)
+                } else {
+                    mark.padding(.top, 28)
+                }
             }
-            editableName { itemName }.padding(.top, 18)
+            editableName { itemName }.padding(.top, large ? 8 : 18)
             SplitFigure(minor: item.amountMinor, currency: item.currency)
+            if large { effect.padding(.top, 8) }
+            if large, hasPhoto { photos.padding(.top, 20) }
             if let note = item.note, !note.isEmpty { quote(note).padding(.top, 14) }
-            if let detail, let effect = RequestEffect(detail) {
-                RequestEffectView(effect: effect, currency: item.currency).padding(.top, 24)
-            }
+            if !large { effect.padding(.top, 24) }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var effect: some View {
+        if let detail, let effect = RequestEffect(detail) {
+            RequestEffectView(effect: effect, currency: item.currency)
+        }
     }
 
     /// "Bob asks for", and how long they've been waiting: amber once it's stale.
     private var asker: some View {
         let since = item.requestedAt ?? item.createdAt
         let stale = Date.now.timeIntervalSince(since) > Double(me.workspace.staleAfterHours) * 3600
-        return VStack(spacing: 8) {
-            Text(String(item.requester.name.prefix(1)).uppercased())
-                .font(Typeface.display(18, relativeTo: .headline))
-                .foregroundStyle(Palette.paper)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the circle doesn't grow
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Palette.ink))
-                .accessibilityHidden(true)
+        return VStack(spacing: typeSize.isAccessibilitySize ? 2 : 8) {
+            if !typeSize.isAccessibilitySize {
+                Text(String(item.requester.name.prefix(1)).uppercased())
+                    .font(Typeface.display(18, relativeTo: .headline))
+                    .foregroundStyle(Palette.paper)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the circle doesn't grow
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Palette.ink))
+                    .accessibilityHidden(true)
+            }
             Text(isMine ? "You're asking for" : "\(item.requester.name) is asking for")
                 .font(Typeface.body(17, .medium))
                 .foregroundStyle(Palette.ink)
@@ -687,13 +701,15 @@ struct PurchaseDetailScreen: View {
             layout {
                 Text(label).foregroundStyle(Palette.ink3)
                 if !large { Spacer(minLength: 16) }
-                Text(value)
-                    .foregroundStyle(placeholder ? Palette.ink4 : Palette.ink)
-                    .multilineTextAlignment(large ? .leading : .trailing)
-                if editable {
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.ink4)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(value)
+                        .foregroundStyle(placeholder ? Palette.ink4 : Palette.ink)
+                        .multilineTextAlignment(large ? .leading : .trailing)
+                    if editable {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.ink4)
+                    }
                 }
             }
             .font(Typeface.body(17))

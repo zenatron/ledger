@@ -53,8 +53,9 @@ struct TillCounter: View {
             let width = min(height * 0.82, max(8, (geo.size.width - fixed) / CGFloat(count)))
             HStack(spacing: gap) {
                 if !lead.isEmpty { self.plate(lead, width: plate(lead), height: height) }
-                ForEach(0..<count, id: \.self) { slot in
-                    // Keyed from the right: the cents drum stays the cents drum as the sum grows.
+                // Keyed from the right: the cents drum stays the cents drum as the sum grows.
+                ForEach(-count..<0, id: \.self) { key in
+                    let slot = count + key
                     let i = slot - pad
                     let digit: Int? = hidden && i < 0 ? 0 : i >= 0 && i < (parts?.digits.count ?? 0) ? parts?.digits[i] : nil
                     Drum(digit: digit, turn: hidden ? 3 + slot % 4 : 0, width: width, height: height, negative: negative && !hidden)
