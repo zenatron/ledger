@@ -138,7 +138,9 @@ export function understoodWhole(query: string, parsed: ParsedIntent): boolean {
 }
 
 /** Leftovers that don't change what was asked. */
-const HARMLESS = words("what'd lately money see month about blow dropped spnd through");
+const HARMLESS = words(
+	"what'd lately money see month about blow dropped spnd through actually altogether overall exactly roughly approximately even then again already"
+);
 /** Turns the question round, or makes it a comparison or a what-if. */
 const TWISTED =
 	/\b(?:not|never|except|excluding|without|don't|dont|compared?|than|vs|versus)\b|^(?:what if|should i|should we|if )/;

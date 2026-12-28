@@ -54,6 +54,7 @@ describe('sentences left alone rather than misread', () => {
 		'how much did we spend this week',
 		'how much did i spend so far this year',
 		'how much did i spend for the month',
+		'how much did we actually spend altogether this month',
 		'how much money did we blow on takeout',
 		"what'd i spend on food",
 		'how much did i spend on groceries and gas',
