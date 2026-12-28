@@ -58,7 +58,7 @@ struct TillCounter: View {
                     let slot = count + key
                     let i = slot - pad
                     let digit: Int? = hidden && i < 0 ? 0 : i >= 0 && i < (parts?.digits.count ?? 0) ? parts?.digits[i] : nil
-                    Drum(digit: digit, turn: hidden ? 3 + slot % 4 : 0, width: width, height: height, negative: negative && !hidden)
+                    Drum(digit: digit, turn: hidden && !still ? 3 + slot % 4 : 0, width: width, height: height, negative: negative && !hidden)
                         // Only showing turns them. Hiding leaves the figure standing until the shutter is down,
                         // so no other number is ever seen on the way.
                         .animation(still ? nil : hidden ? .linear(duration: 0.01).delay(0.3)

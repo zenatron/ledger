@@ -16,7 +16,7 @@ struct ApprovalStamp: View {
     /// the clear paper below it, or as low as it fits when there isn't any.
     let contentEnd: CGFloat
     var verdict = Verdict.approved
-    /// The ink has faded: whatever the page shows of the decision can take over.
+    /// The ink is about to fade: whatever the page shows of the decision can take over.
     var onDone: () -> Void = {}
 
     /// Half the mark's height, tilt included, and a little air.
@@ -79,8 +79,9 @@ struct ApprovalStamp: View {
             showing = false
         }
         try? await Task.sleep(for: .milliseconds(1300))
-        withAnimation(.easeOut(duration: 0.45)) { inked = false }
+        // The page's own mark comes up first, under the wet one, so it never blinks.
         onDone()
+        withAnimation(.easeOut(duration: 0.45)) { inked = false }
     }
 
     private func haptic() { verdict == .approved ? Haptics.success() : Haptics.warning() }
