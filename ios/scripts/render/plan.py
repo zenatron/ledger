@@ -12,7 +12,7 @@ if '--catalog' in sys.argv:
     cat = os.path.join(HERE, '../../Ledger/Resources/Objects.xcassets')
     for f in glob.glob(f'{out}/*.png'):
         n = os.path.basename(f)[:-4]; d = f'{cat}/{n}.imageset'; os.makedirs(d, exist_ok=True)
-        subprocess.run(['sips', '-s', 'format', 'heic', '-s', 'formatOptions', '75', f, '--out', f'{d}/{n}.heic'], check=True, capture_output=True)
+        subprocess.run(['sips', '-s', 'format', 'heic', '-s', 'formatOptions', '60', f, '--out', f'{d}/{n}.heic'], check=True, capture_output=True)
         open(f'{d}/Contents.json', 'w').write('{"images":[{"filename":"%s.heic","idiom":"universal"}],"info":{"author":"xcode","version":1}}\n' % n)
     sys.exit()
 
@@ -23,7 +23,7 @@ want = sys.argv[2].split(',') if len(sys.argv) > 2 and sys.argv[2] else ['pig', 
 size = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 samples = int(sys.argv[4]) if len(sys.argv) > 4 else 128
 COLORS = ['C9700A', 'FF375F', '0D9E3A', '0A84FF', 'BF5AF2', 'FF453A', '1795A9', 'A0860C', 'B4472B', '6E6A61']
-LEVELS = [0, 10, 25, 40, 55, 70, 85, 100]
+LEVELS = [0, 25, 50, 75, 100]
 
 
 def glass_mat():
@@ -84,24 +84,24 @@ def pig():
         bpy.ops.mesh.primitive_cube_add(size=1, location=(.02, 0, z)); o = bpy.context.object; o.scale = (w, d, h)
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         m = o.modifiers.new('b', 'BEVEL'); m.width = min(.02, h*.45); m.segments = 4; o.data.materials.append(mat); o.parent = g
-    # Coins lie in loose courses; a lower level is the same heap with the top courses gone.
-    rnd = random.Random(11); heap = []
-    z = -C*.90
-    while z < C*.62:
-        k = math.sqrt(max(0, 1-(z/C)**2)); ax, by = A*k-.22, B*k-.22; placed = []
-        for _ in range(500):
-            x, y = rnd.uniform(-ax, ax), rnd.uniform(-by, by)
-            if ax <= 0 or by <= 0 or (x/ax)**2+(y/by)**2 > 1: continue
-            if all((x-p)**2+(y-q)**2 > .40**2 for p, q in placed):
-                placed.append((x, y))
-                heap.append(add_coin((x, y, Z+z+rnd.uniform(-.03, .03)), rot=(rnd.gauss(0, .3), rnd.gauss(0, .3), rnd.uniform(0, 6.28)), parent=g, scale=.9))
-        z += .085
+    # Coins stand leaning every way but mostly showing a face: lying flat they're seen
+    # edge-on and read as threads. Filled from the bottom, so a lower level is the same heap with the top gone.
+    rnd = random.Random(5); spots = []
+    for _ in range(6000):
+        x, y, z = rnd.uniform(-1, 1)*(A-.24), rnd.uniform(-1, 1)*(B-.2), rnd.uniform(-1, .9)*(C-.18)
+        if (x/(A-.24))**2+(y/(B-.2))**2+(z/(C-.18))**2 > 1: continue
+        if all((x-p)**2+(y-q)**2+(z-r)**2 > .33**2 for p, q, r in spots): spots.append((x, y, z))
+    spots.sort(key=lambda p: p[2])
+    heap = [add_coin((x, y, Z+z), rot=(math.radians(rnd.uniform(58, 82)), math.radians(rnd.uniform(-20, 20)), math.radians(rnd.uniform(-34, 34)-20)),
+                     parent=g, scale=1.06) for x, y, z in spots]
     g.rotation_euler = (0, 0, math.radians(24)); g.location = (.04, 0, 0)
     mine = snapshot()-before
     only(mine)
     print('pig coins', len(heap))
     for lv in LEVELS:
-        n = 0 if lv == 0 else max(4, round(len(heap)*lv/100))
+        # By height, so a quarter looks a quarter of the way up.
+        low, high = spots[0][2], spots[-1][2]
+        n = 0 if lv == 0 else max(5, sum(z <= low+(high-low)*lv/100 for _, _, z in spots))
         for i, o in enumerate(heap): o.hide_render = i >= n
         for col in COLORS:
             tint(col); trim_tint(col, .55)

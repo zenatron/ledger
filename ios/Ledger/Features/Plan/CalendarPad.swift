@@ -62,9 +62,12 @@ struct CalendarPad: View {
         month = key
     }
 
+    /// Counted from the month last asked for, not the one on screen, so two quick
+    /// turns go two months.
     private func step(_ dir: Int) {
-        guard let m = data?.month else { return }
-        turn(to: dir < 0 ? m.prev : m.next, forward: dir > 0)
+        guard let d = data else { return }
+        let asked = month.map { $0.split(separator: "-").compactMap { Int($0) } }.map { $0[0] * 12 + $0[1] }
+        turn(to: Self.key((asked ?? ordinal(d)) + dir), forward: dir > 0)
     }
 
     private func monthName(_ d: CalendarMonth) -> String {
@@ -84,15 +87,20 @@ struct CalendarPad: View {
         let ahead = d.days.filter { !isPast($0.day, d) }.reduce(0) { $0 + $1.inMinor }
         return VStack(spacing: 4) {
             SplitFigure(minor: d.month.outMinor, currency: d.currency)
+                // Its digits roll, which Reduce Motion asks them not to.
+                .transaction { if reduceMotion { $0.animation = nil } }
             Text(d.isThisMonth ? "Still due in \(monthName(d))" : "Due in \(monthName(d))")
                 .font(Typeface.body(17, .medium))
                 .foregroundStyle(Palette.ink3)
+                // Words change at once: fading prints the two months over each other.
+                .transaction { $0.animation = nil }
             // Keeps its line when there's nothing to say, so the pad doesn't jump between months.
             Text("\(Text("+" + Format.money(ahead, d.currency)).foregroundStyle(Palette.approve)) coming in")
                 .font(Typeface.body(15))
                 .foregroundStyle(Palette.ink3)
                 .monospacedDigit()
                 .opacity(ahead > 0 ? 1 : 0)
+                .transaction { $0.animation = nil }
                 .accessibilityHidden(ahead == 0)
         }
         .frame(maxWidth: .infinity)
@@ -114,6 +122,13 @@ struct CalendarPad: View {
                     removal: forward ? .turning : .underneath))
         }
         .background { PadEdges() }
+        // The buttons that work, unseen over the ones printed on the sheet: a sheet
+        // mid-turn takes no taps, and a second quick tap must not be lost.
+        .overlay(alignment: .top) {
+            sheetHeader(d, live: true)
+                .padding(.horizontal, 10)
+                .padding(.top, 29)
+        }
         // The rings stay put; the sheets turn beneath them.
         .overlay(alignment: .top) { PadRings() }
         .overlay(alignment: .bottomTrailing) {
@@ -141,7 +156,7 @@ struct CalendarPad: View {
     private func sheet(_ d: CalendarMonth) -> some View {
         VStack(spacing: 0) {
             PunchedHoles().padding(.top, 8)
-            sheetHeader(d).padding(.top, 10)
+            sheetHeader(d, live: false).padding(.top, 10)
             grid(d).padding(.top, 2)
         }
         .padding(.horizontal, 10)
@@ -152,7 +167,8 @@ struct CalendarPad: View {
         .overlay(PadPage().stroke(Palette.hairline))
     }
 
-    private func sheetHeader(_ d: CalendarMonth) -> some View {
+    /// Drawn twice in the same place: printed on the sheet, and `live` and unseen above it.
+    private func sheetHeader(_ d: CalendarMonth, live: Bool) -> some View {
         // Large type gives the month its own line, above the buttons.
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
@@ -163,10 +179,11 @@ struct CalendarPad: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityHidden(live)
             HStack(spacing: 0) {
             Spacer(minLength: 8)
             if !d.isThisMonth {
-                Button { turn(to: Self.thisMonthKey, forward: ordinal(d) < Self.thisMonth) } label: {
+                Button { turn(to: Self.key(Self.thisMonth), forward: ordinal(d) < Self.thisMonth) } label: {
                     Text("Today")
                         .font(Typeface.body(15, .semibold))
                         .foregroundStyle(Palette.ink)
@@ -180,9 +197,13 @@ struct CalendarPad: View {
             stepButton("chevron.left", "Previous month", -1)
             stepButton("chevron.right", "Next month", 1)
             }
+            .accessibilityHidden(!live)
         }
         .buttonStyle(.plain)
         .padding(.leading, 10)
+        // Clear, not transparent: a fully transparent view stops taking taps.
+        .colorMultiply(live ? .clear : .white)
+        .allowsHitTesting(live)
     }
 
     private static var thisMonth: Int {
@@ -190,8 +211,9 @@ struct CalendarPad: View {
         return (c.year ?? 0) * 12 + (c.month ?? 0)
     }
 
-    private static var thisMonthKey: String {
-        String(format: "%04d-%02d", (thisMonth - 1) / 12, (thisMonth - 1) % 12 + 1)
+    /// "YYYY-MM" for a count of months, `y * 12 + m`.
+    private static func key(_ ordinal: Int) -> String {
+        String(format: "%04d-%02d", (ordinal - 1) / 12, (ordinal - 1) % 12 + 1)
     }
 
     private func stepButton(_ symbol: String, _ label: String, _ dir: Int) -> some View {

@@ -146,13 +146,15 @@ private struct BucketTile: View {
     let color: Color
     let scope: String?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var paused: Bool { bucket.status == "paused" }
 
     var body: some View {
         VStack(spacing: 0) {
             object
                 .frame(maxWidth: 172)
-                .coinDrop(bucket.balanceMinor, mouth: bucket.isAllowance ? 0.2 : 0.4)
+                .coinDrop(bucket.balanceMinor, mouth: bucket.isAllowance ? 0.25 : 0.45, after: 0.25)
                 .overlay(alignment: .bottomTrailing) {
                     if bucket.balanceMinor < 0 { OverdrawnTag().padding(.bottom, 26).accessibilityHidden(true) }
                 }
@@ -172,7 +174,7 @@ private struct BucketTile: View {
                 .foregroundStyle(bucket.balanceMinor < 0 ? Palette.deny : paused ? Palette.ink3 : Palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .contentTransition(.numericText(value: Double(bucket.balanceMinor)))
+                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(bucket.balanceMinor)))
                 .padding(.top, 2)
             Group {
                 if let progress { Text(progress).foregroundStyle(bucket.balanceMinor < 0 ? Palette.deny : Palette.ink3) }

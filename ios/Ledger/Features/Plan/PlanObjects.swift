@@ -6,6 +6,8 @@ struct CoinDrop: ViewModifier {
     let value: Int
     /// Where they land, as a share of the object's height.
     var mouth: CGFloat = 0.42
+    /// Held back this long, for a sheet on its way down to get out of the way.
+    var after: Double = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var run = 0
@@ -20,7 +22,7 @@ struct CoinDrop: ViewModifier {
             .overlay {
                 GeometryReader { geo in
                     ForEach(0..<3, id: \.self) { i in
-                        let wait = 0.05 + Double(i) * 0.11
+                        let wait = after + 0.05 + Double(i) * 0.11
                         let side = [-0.1, 0.11, 0.0][i]
                         Image("coin")
                             .resizable()
@@ -31,8 +33,9 @@ struct CoinDrop: ViewModifier {
                                 coin.offset(y: v.y * geo.size.height).opacity(v.seen)
                             } keyframes: { _ in
                                 KeyframeTrack(\.y) {
-                                    MoveKeyframe(-0.2)
-                                    LinearKeyframe(-0.2, duration: wait)
+                                    // From just over the rim: any higher crosses the figures above.
+                                    MoveKeyframe(0.02)
+                                    LinearKeyframe(0.02, duration: wait)
                                     CubicKeyframe(mouth, duration: 0.42, startVelocity: 0)
                                 }
                                 KeyframeTrack(\.seen) {
@@ -55,7 +58,9 @@ struct CoinDrop: ViewModifier {
 }
 
 extension View {
-    func coinDrop(_ value: Int, mouth: CGFloat = 0.42) -> some View { modifier(CoinDrop(value: value, mouth: mouth)) }
+    func coinDrop(_ value: Int, mouth: CGFloat = 0.42, after: Double = 0) -> some View {
+        modifier(CoinDrop(value: value, mouth: mouth, after: after))
+    }
 }
 
 /// An allowance: a person's own money, in a clear piggy bank of their colour
@@ -65,10 +70,15 @@ struct PigImage: View {
     let share: Double
 
     var body: some View {
-        Image("pig-\(PailImage.tint(color))-\(PailImage.level(share))")
+        Image("pig-\(PailImage.tint(color))-\(level)")
             .resizable()
             .scaledToFit()
             .accessibilityHidden(true)
+    }
+
+    /// Quarters; empty and full only when exactly so.
+    private var level: Int {
+        share <= 0 ? 0 : share >= 1 ? 100 : min(75, max(1, Int((share * 4).rounded())) * 25)
     }
 
     /// How much of the last top-up is still there.
