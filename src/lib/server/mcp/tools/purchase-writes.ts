@@ -108,6 +108,8 @@ const submissionSchema = {
 	hide_from: {
 		type: 'array',
 		items: { type: 'string' },
+		// Each name is looked up, so the list is bounded.
+		maxItems: 50,
 		description:
 			'Gift mode: members (ids or names) this purchase is hidden from, invisible to them everywhere, including totals. Requires reveal_on.'
 	},

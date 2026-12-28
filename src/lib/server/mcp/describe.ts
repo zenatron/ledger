@@ -56,7 +56,8 @@ const NOT_FOUND = 'Not found in this workspace.';
 /** Rows of a bulk call before a card stops being something a person reads. */
 const MAX_ROWS = 50;
 const NAMES_SHOWN = 5;
-const MAX_VALUE = 1000;
+/** Room for a whole note before and after, so no part of a change is cut off. */
+const MAX_VALUE = 4_100;
 
 type Kind =
 	| 'purchase'
@@ -114,7 +115,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 function clean(s: string, max = MAX_VALUE): string {
 	const flat = s
-		.replace(/[\p{Cc}\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069\uFEFF]+/gu, ' ')
+		.replace(/[\p{Cc}\p{Bidi_Control}\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069\uFEFF]+/gu, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
 	return flat.length > max ? `${flat.slice(0, max)}… (${flat.length - max} more characters)` : flat;
@@ -903,7 +904,10 @@ const CARDS: Record<string, Build> = {
 		c.line('Amount', c.amount('amount'));
 		const on = c.str('received_at');
 		c.line('Received', on ? c.day(on) : c.instant(c.ctx.now));
-		c.line('Repeats', c.str('repeat') === 'monthly' ? 'Every month' : 'Just this once');
+		// The tool keeps a monthly income on a day every month has.
+		const dom = on ? Number(on.slice(8)) : c.today.d;
+		const every = dom > 28 ? 'Every month, on the 28th' : 'Every month';
+		c.line('Repeats', c.str('repeat') === 'monthly' ? every : 'Just this once');
 		c.line('Note', c.str('note'));
 	},
 	update_income: async (c) => {

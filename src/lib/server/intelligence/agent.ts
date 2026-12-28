@@ -206,7 +206,8 @@ export async function runAgent(
 				role: 'tool',
 				toolCallId: call.id,
 				name: call.name,
-				content: `<result>\n${output}\n</result>`
+				// Nothing in the household's text may close the fence, errors included.
+				content: `<result>\n${output.replace(/</g, '‹')}\n</result>`
 			});
 		}
 	}
@@ -263,7 +264,7 @@ function tidyAnswer(raw: string): string | null {
 	return sanitizeAnswer(plain, ANSWER_CHARS);
 }
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
 	return JSON.stringify(value, (_, v) =>
 		v && typeof v === 'object' && !Array.isArray(v)
 			? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
@@ -281,10 +282,15 @@ export function toolOutput(result: { text: string; data?: unknown }): string {
 	if (result.data === undefined) {
 		out = result.text;
 	} else {
-		// Raw minor units only invite a model to misread them as money.
+		// Raw minor units only invite a model to misread them as money. Coordinates
+		// answer no question and are more than the settings screen says is sent.
 		const data = JSON.parse(
 			JSON.stringify(result.data, (k, v) =>
-				k.endsWith('Minor') ? undefined : typeof v === 'bigint' ? v.toString() : v
+				k.endsWith('Minor') || k === 'lat' || k === 'lng'
+					? undefined
+					: typeof v === 'bigint'
+						? v.toString()
+						: v
 			)
 		);
 		let dropped = 0;
@@ -299,8 +305,7 @@ export function toolOutput(result: { text: string; data?: unknown }): string {
 		if (dropped) out += `\n(${dropped} more not shown; narrow the search to see them)`;
 	}
 	if (out.length > TOOL_OUTPUT_CHARS + 100) out = `${out.slice(0, TOOL_OUTPUT_CHARS)}… (cut)`;
-	// Nothing in the household's text may close the <result> fence.
-	return out.replace(/</g, '‹');
+	return out;
 }
 
 function longestList(value: unknown): unknown[] | null {
