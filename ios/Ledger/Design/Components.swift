@@ -54,6 +54,15 @@ struct OutlineButtonStyle: ButtonStyle {
     }
 }
 
+extension String {
+    /// A sign like ✈ draws as a flat black letter unless it's asked for as an emoji.
+    var inColour: String {
+        guard unicodeScalars.count == 1, let u = unicodeScalars.first,
+              u.properties.isEmoji, !u.properties.isEmojiPresentation, !u.isASCII else { return self }
+        return self + "\u{FE0F}"
+    }
+}
+
 /// The rounded tile a ledger row leads with: the category's emoji, or a bag.
 struct CategoryTile: View {
     let emoji: String?
@@ -72,7 +81,7 @@ struct CategoryTile: View {
             )
             .overlay {
                 if let emoji, !emoji.isEmpty {
-                    Text(emoji).font(.system(size: size * 0.46))
+                    Text(emoji.inColour).font(.system(size: size * 0.46))
                 } else {
                     Image(systemName: symbol)
                         .font(.system(size: size * 0.4, weight: .regular))
