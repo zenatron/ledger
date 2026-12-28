@@ -501,3 +501,33 @@ export async function bucketFlowsInPeriod(
 		}))
 	);
 }
+
+/**
+ * One bucket's movements, newest first. A charge's movement carries its
+ * purchase's seal, so the viewer is required.
+ */
+export async function listBucketTransactions(
+	db: Db,
+	bucketId: string,
+	seal: { viewerId: string; now: Date },
+	page: { limit: number; offset: number }
+): Promise<{ rows: BucketTransactionRow[]; total: number }> {
+	const where = and(
+		eq(bucketTransaction.bucketId, bucketId),
+		movementVisibleTo(seal.viewerId, seal.now)
+	);
+	const [rows, [n]] = await Promise.all([
+		db
+			.select()
+			.from(bucketTransaction)
+			.where(where)
+			.orderBy(sql`${bucketTransaction.createdAt} desc, ${bucketTransaction.id} desc`)
+			.limit(page.limit)
+			.offset(page.offset),
+		db
+			.select({ total: sql<string>`count(*)` })
+			.from(bucketTransaction)
+			.where(where)
+	]);
+	return { rows, total: Number(n?.total ?? 0) };
+}
