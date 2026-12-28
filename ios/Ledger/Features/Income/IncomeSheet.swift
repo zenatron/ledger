@@ -174,6 +174,7 @@ struct IncomeSheet: View {
                 .frame(width: 96, height: 104)
                 .overlay(alignment: .bottom) { Image("stack-\(coins)").resizable().aspectRatio(1 / 1.6, contentMode: .fill) }
                 .clipped()
+                .coinDrop(coins, mouth: 0.55)
         } else {
             Image(dateString > me.ymd(.now) ? "envelope-sealed" : "envelope-open").resizable().scaledToFit()
         }

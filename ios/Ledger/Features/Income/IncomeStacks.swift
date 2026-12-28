@@ -105,6 +105,7 @@ struct IncomeStacks: View {
                 Image("stack-\(coins)").resizable().aspectRatio(1 / 1.6, contentMode: .fill)
             }
             .clipped()
+            .coinDrop(coins, mouth: 0.6)
             .accessibilityHidden(true)
     }
 

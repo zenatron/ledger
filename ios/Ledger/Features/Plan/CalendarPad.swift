@@ -13,6 +13,7 @@ struct CalendarPad: View {
     @Environment(Session.self) private var session
     @Environment(\.ledgerAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var month: String?
     @State private var data: CalendarMonth?
     @State private var errorText: String?
@@ -36,7 +37,7 @@ struct CalendarPad: View {
         VStack(spacing: 0) {
             if let d = data {
                 hero(d)
-                pad(d).padding(.top, 24)
+                pad(d).padding(.top, 36)
             } else if let errorText {
                 Text(errorText)
                     .font(Typeface.body(16))
@@ -113,6 +114,16 @@ struct CalendarPad: View {
                     removal: forward ? .turning : .underneath))
         }
         .background { PadEdges() }
+        // The rings stay put; the sheets turn beneath them.
+        .overlay(alignment: .top) { PadRings() }
+        .overlay(alignment: .bottomTrailing) {
+            Button { step(1) } label: {
+                DogEar().frame(width: 30, height: 30).frame(width: 44, height: 44, alignment: .bottomTrailing).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            // "Next month" above says it already.
+            .accessibilityHidden(true)
+        }
         .offset(x: dragX)
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
@@ -129,25 +140,30 @@ struct CalendarPad: View {
 
     private func sheet(_ d: CalendarMonth) -> some View {
         VStack(spacing: 0) {
-            PunchedHoles().padding(.top, 10)
-            sheetHeader(d).padding(.top, 6)
+            PunchedHoles().padding(.top, 8)
+            sheetHeader(d).padding(.top, 10)
             grid(d).padding(.top, 2)
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
         .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.surface)
+            PadPage().fill(Palette.surface)
         }
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.hairline))
+        .overlay(PadPage().stroke(Palette.hairline))
     }
 
     private func sheetHeader(_ d: CalendarMonth) -> some View {
-        HStack(spacing: 0) {
+        // Large type gives the month its own line, above the buttons.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
             Text("\(Text(monthName(d)).foregroundStyle(Palette.ink)) \(Text(verbatim: String(d.month.y)).foregroundStyle(Palette.ink3))")
                 .font(Typeface.display(22, relativeTo: .title2))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 0) {
             Spacer(minLength: 8)
             if !d.isThisMonth {
                 Button { turn(to: Self.thisMonthKey, forward: ordinal(d) < Self.thisMonth) } label: {
@@ -163,6 +179,7 @@ struct CalendarPad: View {
             }
             stepButton("chevron.left", "Previous month", -1)
             stepButton("chevron.right", "Next month", 1)
+            }
         }
         .buttonStyle(.plain)
         .padding(.leading, 10)
@@ -240,7 +257,7 @@ struct CalendarPad: View {
                 .monospacedDigit()
                 .foregroundStyle(isToday ? accent : past ? Palette.ink4 : Palette.ink)
                 .frame(maxWidth: .infinity, minHeight: cellHeight)
-                .background { if isToday { Circle().strokeBorder(accent, lineWidth: 1.5).frame(width: 38, height: 38) } }
+                .background { if isToday { PenCircle().stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round)).frame(width: 40, height: 36) } }
                 .accessibilityLabel("\(monthName(d)) \(day.day)\(isToday ? ", today" : "")")
         } else {
             Button {
@@ -265,7 +282,7 @@ struct CalendarPad: View {
                     .frame(maxWidth: .infinity, minHeight: cellHeight)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(RowPressStyle())
+            .buttonStyle(DayPressStyle())
             .accessibilityLabel(dayLabel(day, d))
         }
     }
@@ -302,14 +319,99 @@ struct CalendarPad: View {
 
 // MARK: the pad
 
-/// The row of holes a loose ledger sheet is punched with; the paper shows through.
-private struct PunchedHoles: View {
+/// A desk calendar's sheet: square where it's bound, round at the foot.
+private nonisolated struct PadPage: Shape {
+    func path(in r: CGRect) -> Path {
+        UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 20, bottomTrailingRadius: 20,
+                               topTrailingRadius: 8, style: .continuous).path(in: r)
+    }
+}
+
+/// Wire loops through the sheet's holes (`scripts/render/plan.py`), one a hole.
+private struct PadRings: View {
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(0..<12, id: \.self) { _ in
+            ForEach(0..<PunchedHoles.count, id: \.self) { _ in
+                Image("ring")
+                    .resizable()
+                    .frame(width: 19, height: 32.3)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 10)
+        .shadow(color: .black.opacity(0.22), radius: 1.5, x: 1, y: 1.5)
+        .offset(y: -15.5)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The corner of the sheet, lifted: there's another under it.
+private struct DogEar: View {
+    var body: some View {
+        ZStack {
+            // What shows where the corner was: the page below, in its own shade.
+            Corner(under: true).fill(Palette.surface2)
+            Corner(under: false)
+                .fill(LinearGradient(colors: [Palette.surface, Palette.surfaceHi], startPoint: .topLeading, endPoint: .center))
+                .shadow(color: .black.opacity(0.18), radius: 3, x: -1, y: -1)
+        }
+    }
+
+    private nonisolated struct Corner: Shape {
+        let under: Bool
+        func path(in r: CGRect) -> Path {
+            Path { p in
+                p.move(to: CGPoint(x: r.maxX, y: r.minY))
+                if under {
+                    p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - 12))
+                    p.addQuadCurve(to: CGPoint(x: r.maxX - 12, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+                    p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+                } else {
+                    p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY), control: CGPoint(x: r.minX + 2, y: r.minY + 4))
+                }
+                p.closeSubpath()
+            }
+        }
+    }
+}
+
+/// Today, ringed by hand: not quite a circle, and the ends don't meet.
+private nonisolated struct PenCircle: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            for i in 0...60 {
+                let t = Double(i) / 60
+                let a = -2.2 + t * 2 * .pi * 1.08
+                let k = 1 - 0.07 * t + 0.03 * sin(a * 2)
+                let at = CGPoint(x: r.midX + r.width / 2 * k * cos(a), y: r.midY + r.height / 2 * k * sin(a))
+                if i == 0 { p.move(to: at) } else { p.addLine(to: at) }
+            }
+        }
+    }
+}
+
+/// A day goes down under the finger like a key.
+private struct DayPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .offset(y: configuration.isPressed ? 2 : 0)
+            .shadow(color: .black.opacity(configuration.isPressed ? 0 : 0.14), radius: 2.5, y: 2.5)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+/// The row of holes a loose ledger sheet is punched with; the paper shows through.
+private struct PunchedHoles: View {
+    static let count = 9
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<Self.count, id: \.self) { _ in
                 Circle()
-                    .fill(Palette.paper.shadow(.inner(color: .black.opacity(0.28), radius: 1.5, y: 1)))
-                    .frame(width: 9, height: 9)
+                    .fill(Palette.paper.shadow(.inner(color: .black.opacity(0.4), radius: 1.5, y: 1)))
+                    .frame(width: 11, height: 11)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -321,16 +423,16 @@ private struct PunchedHoles: View {
 private struct PadEdges: View {
     var body: some View {
         ZStack {
-            ForEach([2, 1, 0], id: \.self) { i in
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+            ForEach([3, 2, 1], id: \.self) { i in
+                PadPage()
                     .fill(Palette.surface)
-                    .strokeBorder(Palette.hairline)
-                    .padding(.horizontal, CGFloat(i) * 5)
-                    .offset(y: CGFloat(i) * 5)
+                    .stroke(Palette.hairlineStrong, lineWidth: 0.7)
+                    .padding(.horizontal, CGFloat(i) * 3)
+                    .offset(y: CGFloat(i) * 4)
             }
         }
         .compositingGroup()
-        .shadow(color: .black.opacity(0.07), radius: 16, y: 10)
+        .shadow(color: .black.opacity(0.1), radius: 14, y: 10)
         .accessibilityHidden(true)
     }
 }
@@ -345,6 +447,8 @@ nonisolated private struct Hinge: ViewModifier, Animatable {
     }
     @MainActor func body(content: Content) -> some View {
         content
+            // It catches less light as it lifts.
+            .brightness(-0.12 * min(1, max(0, degrees) / 90))
             .rotation3DEffect(.degrees(degrees), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.35)
             .opacity(degrees > 80 ? 0 : 1)
     }
@@ -385,7 +489,8 @@ struct EntryMark: View {
     var body: some View {
         switch entry.kind {
         case "income":
-            tile(symbol: "arrow.up.right", tint: Palette.approve)
+            // Pay day is a coin.
+            Image("coin").resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
         case "saving":
             let bucket = plan?.buckets.buckets.first { $0.id == entry.sourceId }
             tile(emoji: bucket?.icon, symbol: "wallet.bifold", tint: bucket?.color.map { Palette.tint($0) } ?? Palette.seal)
@@ -409,25 +514,34 @@ struct EntryLine: View {
     let entry: CalendarMonth.Entry
     let currency: String
     var plan: PlanPage?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Large type puts the amount under the name, so neither is broken up.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
         HStack(spacing: 14) {
             EntryMark(entry: entry, plan: plan)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.label)
-                    .font(Typeface.body(17, .medium))
-                    .foregroundStyle(Palette.ink)
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.label)
+                        .font(Typeface.body(17, .medium))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(stacked ? nil : 1)
+                    Text(kindLabel)
+                        .font(Typeface.body(14))
+                        .foregroundStyle(kindColor)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text((entry.direction == "in" ? "+" : "") + Format.money(entry.amountMinor, currency))
+                    .font(Typeface.body(17, entry.direction == "none" ? .regular : .semibold))
+                    .monospacedDigit()
                     .lineLimit(1)
-                Text(kindLabel)
-                    .font(Typeface.body(14))
-                    .foregroundStyle(kindColor)
+                    .foregroundStyle(entry.direction == "in" ? Palette.approve : entry.direction == "none" ? Palette.ink3 : Palette.ink)
+                    .underline(entry.estimate, pattern: .dot, color: Palette.ink3)
             }
-            Spacer(minLength: 8)
-            Text((entry.direction == "in" ? "+" : "") + Format.money(entry.amountMinor, currency))
-                .font(Typeface.body(17, entry.direction == "none" ? .regular : .semibold))
-                .monospacedDigit()
-                .foregroundStyle(entry.direction == "in" ? Palette.approve : entry.direction == "none" ? Palette.ink3 : Palette.ink)
-                .underline(entry.estimate, pattern: .dot, color: Palette.ink3)
         }
     }
 

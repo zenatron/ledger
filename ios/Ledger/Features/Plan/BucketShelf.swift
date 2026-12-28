@@ -27,14 +27,9 @@ struct BucketShelf: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Buckets")
             if plan.buckets.isEmpty && archived.isEmpty && (plan.archivedMinor ?? 0) == 0 {
-                Text("Set money aside on a schedule for something specific, like a trip or an emergency fund.")
-                    .font(Typeface.body(16))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 8)
-                Button("Add a Bucket", action: onAdd)
-                    .font(Typeface.body(15, .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .buttonStyle(.glass)
+                EmptyCard(art: "pail-C9700A-0", title: "No buckets yet",
+                          text: "Set money aside on a schedule for something specific, like a trip or an emergency fund.",
+                          action: ("Add a Bucket", onAdd))
                     .padding(.top, 14)
             } else {
                 Text("\(Text(Format.money(plan.onHandMinor, plan.currency)).fontWeight(.semibold).foregroundStyle(Palette.ink)) set aside\(monthly > 0 ? " · \(Format.money(monthly, plan.currency)) more a month" : "")")
@@ -145,7 +140,7 @@ struct BucketShelf: View {
 }
 
 /// One bucket: a clear pail in its own colour, holding more coins the closer
-/// it is to its goal.
+/// it is to its goal. An allowance is a piggy bank.
 private struct BucketTile: View {
     let bucket: Bucket
     let color: Color
@@ -155,10 +150,12 @@ private struct BucketTile: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PailImage(color: color, share: share)
+            object
                 .frame(maxWidth: 172)
-                .saturation(paused ? 0.1 : 1)
-                .opacity(paused ? 0.55 : 1)
+                .coinDrop(bucket.balanceMinor, mouth: bucket.isAllowance ? 0.2 : 0.4)
+                .overlay(alignment: .bottomTrailing) {
+                    if bucket.balanceMinor < 0 { OverdrawnTag().padding(.bottom, 26).accessibilityHidden(true) }
+                }
             HStack(spacing: 6) {
                 if let icon = bucket.icon, !icon.isEmpty {
                     Text(icon).font(.system(size: 16)).accessibilityHidden(true)
@@ -178,7 +175,7 @@ private struct BucketTile: View {
                 .contentTransition(.numericText(value: Double(bucket.balanceMinor)))
                 .padding(.top, 2)
             Group {
-                if let progress { Text(progress) }
+                if let progress { Text(progress).foregroundStyle(bucket.balanceMinor < 0 ? Palette.deny : Palette.ink3) }
                 if let next { Text(next) }
                 if let scope { Text(scope) }
             }
@@ -190,6 +187,20 @@ private struct BucketTile: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+    }
+
+    /// A pail, or for an allowance a piggy bank. A paused pail has its lid on.
+    @ViewBuilder
+    private var object: some View {
+        if bucket.isAllowance {
+            PigImage(color: color, share: PigImage.share(held: bucket.balanceMinor, topUp: bucket.amountMinor))
+                .saturation(paused ? 0.15 : 1)
+                .opacity(paused ? 0.6 : 1)
+        } else {
+            PailImage(color: color, share: share)
+                .overlay { if paused { Image("pail-lid").resizable().scaledToFit() } }
+                .saturation(paused ? 0.35 : 1)
+        }
     }
 
     /// How full to draw it. Without a goal there's no "full", so any money at
@@ -233,24 +244,24 @@ struct PailImage: View {
     private static let levels = [10, 25, 40, 55, 70, 85]
 
     var body: some View {
-        Image("pail-\(tint)-\(level)")
+        Image("pail-\(Self.tint(color))-\(Self.level(share))")
             .resizable()
             .scaledToFit()
             .accessibilityHidden(true)
     }
 
-    private var level: Int {
+    static func level(_ share: Double) -> Int {
         if share <= 0 { return 0 }
         if share >= 1 { return 100 }
-        return Self.levels.min { abs(Double($0) - share * 100) < abs(Double($1) - share * 100) } ?? 40
+        return levels.min { abs(Double($0) - share * 100) < abs(Double($1) - share * 100) } ?? 40
     }
 
     /// Buckets keep any colour they were given; the pails come in the app's ten.
-    private var tint: String {
-        let want = Self.rgb(UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
+    static func tint(_ color: Color) -> String {
+        let want = rgb(UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
         func distance(_ hex: String) -> CGFloat {
             guard let c = UIColor(hexString: hex) else { return .infinity }
-            return zip(Self.rgb(c), want).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
+            return zip(rgb(c), want).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
         }
         let nearest = ColorSwatches.accents.min { distance($0) < distance($1) } ?? "#C9700A"
         return String(nearest.dropFirst())
@@ -266,7 +277,9 @@ struct PailImage: View {
 private struct TilePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            // The object is set down a little harder under a finger.
+            .scaleEffect(configuration.isPressed ? 0.965 : 1, anchor: .bottom)
+            .brightness(configuration.isPressed ? -0.02 : 0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

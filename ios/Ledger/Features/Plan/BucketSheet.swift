@@ -32,7 +32,14 @@ struct BucketSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    FormArt { PailImage(color: Palette.tint(color ?? "#C9700A"), share: share) }
+                    FormArt {
+                        if let b = editing, b.isAllowance {
+                            PigImage(color: Palette.tint(color ?? "#C9700A"), share: PigImage.share(held: b.balanceMinor, topUp: b.amountMinor))
+                        } else {
+                            PailImage(color: Palette.tint(color ?? "#C9700A"), share: share)
+                                .coinDrop(Int(share * 100), mouth: 0.4)
+                        }
+                    }
                     if !isAllowance {
                         Text("Set aside each time")
                             .font(Typeface.body(15))
@@ -288,9 +295,17 @@ struct MoveMoneySheet: View {
                 }
                 .pickerStyle(.segmented)
 
-                FormArt { PailImage(color: Palette.tint(bucket.color ?? "#C9700A"), share: share) }
-                    .padding(.top, 16)
-                    .animation(.snappy(duration: 0.3), value: share)
+                FormArt {
+                    if bucket.isAllowance {
+                        PigImage(color: Palette.tint(bucket.color ?? "#C9700A"), share: PigImage.share(held: after, topUp: bucket.amountMinor))
+                            .coinDrop(after, mouth: 0.2)
+                    } else {
+                        PailImage(color: Palette.tint(bucket.color ?? "#C9700A"), share: share)
+                            .coinDrop(after)
+                    }
+                }
+                .padding(.top, 16)
+                .animation(.snappy(duration: 0.3), value: after)
                 MoneyField(amount: $amount, currency: bucket.currency, prefix: takeOut ? "−" : "+",
                            color: takeOut ? Palette.ink : Palette.approve, focus: $amountFocused)
                 LineField(placeholder: "Note", text: $note, centered: true)
@@ -364,6 +379,7 @@ struct AllowanceSheet: View {
     let existing: Bucket?
     var onSaved: () -> Void = {}
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
 
@@ -382,19 +398,28 @@ struct AllowanceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    // Theirs: it fills with one top-up as soon as there's an amount.
+                    FormArt {
+                        PigImage(color: Palette.tint(existing?.color ?? "#C9700A"), share: pigShare)
+                            .coinDrop(Int(pigShare * 100), mouth: 0.2)
+                    }
+                    .padding(.top, 8)
                     Text("\(who) get\(existing == nil && memberId == nil ? "" : "s") a bucket only they can spend from, topped up on this schedule. Overages must be approved by an owner.")
                         .font(Typeface.body(14))
                         .foregroundStyle(Palette.ink2)
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
-                        .padding(.top, 8)
+                        .padding(.top, 12)
 
                     if existing == nil {
                         Rule().padding(.top, 20)
-                        HStack {
+                        let layout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                            : AnyLayout(HStackLayout())
+                        layout {
                             Text("For").foregroundStyle(Palette.ink3)
-                            Spacer()
+                            if !typeSize.isAccessibilitySize { Spacer() }
                             Picker("For", selection: $memberId) {
                                 Text("Choose someone").tag(String?.none)
                                 ForEach(plan.withoutAllowance, id: \.id) { Text($0.displayName).tag(Optional($0.id)) }
@@ -447,6 +472,12 @@ struct AllowanceSheet: View {
     }
 
     private var canSave: Bool { (existing != nil || memberId != nil) && MoneyField.isPositive(amount) }
+
+    private var pigShare: Double {
+        let topUp = MoneyField.minor(amount, me.workspace.currency)
+        guard let existing else { return topUp > 0 ? 1 : 0 }
+        return PigImage.share(held: existing.balanceMinor, topUp: topUp)
+    }
 
     private func prefill() {
         guard amount.isEmpty else { return }
