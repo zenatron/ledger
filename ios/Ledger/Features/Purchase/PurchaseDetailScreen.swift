@@ -638,7 +638,7 @@ struct PurchaseDetailScreen: View {
                         set: { id in Task { await act("category", ["categoryId": id]) } })) {
                         Text("Other (no category)").tag("")
                         ForEach(me.categories) { c in
-                            Text([c.icon, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id)
+                            Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id)
                         }
                     }
                 } label: { detailRow("Category", categoryText, editable: true) }

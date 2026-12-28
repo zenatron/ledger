@@ -5,18 +5,8 @@ statement's clip.
 
     python activity.py <out> [sets: scale,tubes,pins,cursor,clip] [quality 0..1]
 
-Then, to put them in the catalog:  python activity.py --install <out>"""
-import glob, json, os, subprocess, sys
-
-CATALOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../Ledger/Resources/Objects.xcassets')
-
-if sys.argv[1] == '--install':
-    for f in glob.glob(f'{sys.argv[2]}/*.png'):
-        n = os.path.basename(f)[:-4]
-        d = f'{CATALOG}/{n}.imageset'; os.makedirs(d, exist_ok=True)
-        subprocess.run(['sips', '-s', 'format', 'heic', '-s', 'formatOptions', '75', f, '--out', f'{d}/{n}.heic'], check=True, stdout=subprocess.DEVNULL)
-        json.dump({'images': [{'filename': f'{n}.heic', 'idiom': 'universal'}], 'info': {'author': 'xcode', 'version': 1}}, open(f'{d}/Contents.json', 'w'))
-    sys.exit()
+all.sh files them in the app."""
+import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import random

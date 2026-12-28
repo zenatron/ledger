@@ -40,7 +40,7 @@ struct BudgetSheet: View {
                     pickerRow("Scope", selection: $categoryId) {
                         Text("Everything").tag("")
                         ForEach(activity.allCategories) { c in
-                            Text([c.icon, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id)
+                            Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id)
                         }
                     }
                     Rule()

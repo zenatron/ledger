@@ -94,7 +94,7 @@ struct SpendingList: View {
                         }
                     }
                     ForEach(activity.budgets) { b in
-                        Button("\([b.icon, b.name].compactMap { $0 }.joined(separator: " ")) · \(Format.money(b.budgetMinor, activity.currency))") {
+                        Button("\([b.icon?.inColour, b.name].compactMap { $0 }.joined(separator: " ")) · \(Format.money(b.budgetMinor, activity.currency))") {
                             onBudget(.init(categoryId: b.categoryId ?? "", amountMinor: b.budgetMinor))
                         }
                     }

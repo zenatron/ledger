@@ -279,7 +279,7 @@ private struct StatementBody: View {
                     let share = Double(c.totalMinor) / Double(total)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text([c.icon, c.name].compactMap { $0 }.joined(separator: " "))
+                            Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " "))
                                 .font(Typeface.body(16))
                                 .foregroundStyle(Palette.ink)
                             Spacer()
@@ -368,7 +368,7 @@ private struct StatementBody: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.itemName).font(Typeface.body(16)).foregroundStyle(Palette.ink)
-                Text([Format.day(item.at), item.category.flatMap { c in c.name.map { [c.icon, $0].compactMap { $0 }.joined() } },
+                Text([Format.day(item.at), item.category.flatMap { c in c.name.map { [c.icon?.inColour, $0].compactMap { $0 }.joined(separator: " ") } },
                       item.requester.name, item.merchantName].compactMap { $0 }.joined(separator: " · "))
                     .font(Typeface.body(13))
                     .foregroundStyle(Palette.ink3)
