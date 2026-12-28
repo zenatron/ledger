@@ -56,7 +56,7 @@ struct BankSyncScreen: View {
                 Text("Read-only, one way")
                     .font(Typeface.body(16, .semibold))
                     .foregroundStyle(Palette.ink)
-                Text("Transactions from your banks and cards arrive through SimpleFIN, a read-only bridge. Nothing here can move money. New lines land in Reconcile, matched to purchases you've already logged where possible. Nothing reaches the ledger until someone says so.")
+                Text("Lines from your bank arrive in Reconcile, through SimpleFIN. Nothing here can move money, and nothing reaches the ledger until someone says so.")
                     .font(Typeface.body(13))
                     .foregroundStyle(Palette.ink3)
             }
@@ -155,6 +155,8 @@ struct BankSyncScreen: View {
 
     private func connection(_ c: BankPage.Connection, _ p: BankPage) -> some View {
         let (label, color) = statusLabel(c.status)
+        // With one connection the plug above already says how it stands.
+        let alone = p.secretsConfigured && p.connections.filter { $0.status != "disconnected" }.count == 1
         return VStack(alignment: .leading, spacing: 10) {
             // The chip drops under the name rather than breaking its own words.
             let head = typeSize.isAccessibilitySize
@@ -162,11 +164,13 @@ struct BankSyncScreen: View {
             head {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(c.label ?? c.host ?? "SimpleFIN").font(Typeface.body(17, .semibold)).foregroundStyle(Palette.ink)
-                    Text(c.lastSuccessAt.map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
-                        .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                    if !alone {
+                        Text(c.lastSuccessAt.map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+                            .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                    }
                 }
                 if !typeSize.isAccessibilitySize { Spacer() }
-                StateChip(text: label, color: color, filled: true)
+                if !alone { StateChip(text: label, color: color, filled: true) }
             }
             if let err = c.lastError {
                 Text(err).font(Typeface.body(13)).foregroundStyle(Palette.deny)

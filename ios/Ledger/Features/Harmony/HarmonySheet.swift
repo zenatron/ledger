@@ -305,6 +305,8 @@ struct HarmonySheet: View {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !asking, let api = session.api else { return }
         query = ""
+        // The keyboard goes, so she's seen thinking and the answer has room.
+        focused = false
         asking = true
         defer { asking = false }
         mood = .thinking

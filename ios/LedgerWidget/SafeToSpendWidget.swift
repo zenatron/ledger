@@ -212,18 +212,13 @@ struct SafeToSpendView: View {
     private var medium: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Group {
-                    if entry.snapshot == nil {
-                        Text("Sign in to Ledger to see what's safe to spend.")
-                    } else if entry.hidden {
-                        Text("Behind Face ID. Open Ledger to see it.")
-                    } else if let s = entry.snapshot {
-                        Text(s.summary).privacySensitive()
-                    }
+                // The sentence shows whole, or not at all: half of one misleads.
+                ViewThatFits(in: .vertical) {
+                    note.font(Typeface.body(14, relativeTo: .footnote)).fixedSize(horizontal: false, vertical: true)
+                    note.font(Typeface.body(11, relativeTo: .caption2)).fixedSize(horizontal: false, vertical: true)
+                    Color.clear.frame(height: 0)
                 }
-                .font(Typeface.body(14, relativeTo: .footnote))
                 .foregroundStyle(Palette.ink2)
-                .lineLimit(3)
                 Spacer(minLength: 0)
                 words
             }
@@ -231,6 +226,17 @@ struct SafeToSpendView: View {
             object.frame(maxWidth: 130, maxHeight: .infinity)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    @ViewBuilder
+    private var note: some View {
+        if entry.snapshot == nil {
+            Text("Sign in to Ledger to see what's safe to spend.")
+        } else if entry.hidden {
+            Text("Behind Face ID. Open Ledger to see it.")
+        } else if let s = entry.snapshot {
+            Text(s.summary).privacySensitive()
+        }
     }
 
     private var rectangular: some View {
