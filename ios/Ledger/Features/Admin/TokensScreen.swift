@@ -13,6 +13,7 @@ struct TokensScreen: View {
     @State private var revoking: TokensPage.Token?
     @State private var secret: CreatedToken?
     @State private var revoked: String?
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -42,21 +43,21 @@ struct TokensScreen: View {
                             isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
                             titleVisibility: .visible, presenting: revoking) { t in
             Button("Revoke", role: .destructive) { Task { await revoke(t) } }
-        } message: { _ in
-            Text("Anything using it stops working at once.")
+        } message: { t in
+            Text(isThisPhone(t) ? "This phone uses it, so you'll be signed out." : "Anything using it stops working at once.")
         }
     }
 
     @ViewBuilder
     private func content(_ p: TokensPage) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("A token lets Claude or another assistant read the ledger, log purchases, or approve, as you. It never gets more than you pick, and can be revoked here any time.")
+            Text("Each key lets Claude or another assistant act as you, only as far as it says.")
                 .font(Typeface.body(14))
                 .foregroundStyle(Palette.ink2)
             if p.tokens.isEmpty {
                 Text("No tokens yet.").font(Typeface.body(15)).foregroundStyle(Palette.ink3)
             } else {
-                rack(p.tokens)
+                board(p.tokens)
             }
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
             VStack(alignment: .leading, spacing: 6) {
@@ -70,83 +71,105 @@ struct TokensScreen: View {
         }
     }
 
-    /// Every key that's out, hanging from the board by its tag.
-    private func rack(_ tokens: [TokensPage.Token]) -> some View {
-        VStack(spacing: 14) {
-            ForEach(tokens) { t in tag(t) }
+    /// Every key that's out, on its hook.
+    private func board(_ tokens: [TokensPage.Token]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(tokens) { t in hook(t) }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(LinearGradient(colors: [Color(red: 0.47, green: 0.29, blue: 0.16), Color(red: 0.27, green: 0.15, blue: 0.08)],
                                  startPoint: .topLeading, endPoint: .bottomTrailing))
             .shadow(color: .black.opacity(0.2), radius: 8, y: 5))
     }
 
-    private func tag(_ t: TokensPage.Token) -> some View {
+    /// The token this phone signs its own requests with: matched, not guessed.
+    private func isThisPhone(_ t: TokensPage.Token) -> Bool {
+        !t.prefix.isEmpty && session.api?.token.hasPrefix(t.prefix) == true
+    }
+
+    private func hook(_ t: TokensPage.Token) -> some View {
         let gone = revoked == t.id
-        return HStack(alignment: .top, spacing: 10) {
-            // The eyelet, and the key that hangs from it until it's revoked.
-            VStack(spacing: 0) {
-                Circle()
-                    .fill(Color(red: 0.27, green: 0.15, blue: 0.08))
-                    .frame(width: 11, height: 11)
-                    .overlay(Circle().strokeBorder(Color(red: 0.8, green: 0.62, blue: 0.28), lineWidth: 2.5).padding(-2.5))
-                Rectangle().fill(Color(red: 0.66, green: 0.16, blue: 0.12)).frame(width: 1.5, height: 12)
-                Miniature(name: "key", size: 74)
+        // A month without opening anything, and the brass has gone dull.
+        let stale = (t.lastUsedAt ?? t.createdAt) < Date.now.addingTimeInterval(-30 * 86400)
+        let used = t.lastUsedAt.map { "Used \($0.formatted(.relative(presentation: .named)))" } ?? "Never used"
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return HStack(alignment: .top, spacing: 6) {
+            ZStack(alignment: .top) {
+                Miniature(name: "key", size: 54)
                     .rotationEffect(.degrees(90))
-                    .frame(width: 34, height: 70)
-                    .padding(.top, -4)
+                    .frame(width: 30, height: 54)
+                    .saturation(stale ? 0.15 : 1)
+                    .brightness(stale ? -0.12 : 0)
+                    .padding(.top, 7)
                     .opacity(gone ? 0 : 1)
                     .offset(y: gone && !still ? 30 : 0)
+                // The hook it hangs on.
+                Capsule()
+                    .fill(LinearGradient(colors: [Color(red: 0.98, green: 0.84, blue: 0.5), Color(red: 0.6, green: 0.42, blue: 0.13)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(width: 8, height: 17)
+                    .shadow(color: .black.opacity(0.45), radius: 1.5, y: 2)
             }
-            .padding(.top, 8)
+            .frame(width: 30)
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(t.name)
-                    .font(Typeface.body(18, .semibold))
-                    .foregroundStyle(Stock.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-                Text("\(t.prefix)…")
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(Stock.ink)
-                Text("Can: \(t.scopes.map(Self.label).joined(separator: ", "))")
-                    .font(Typeface.body(14))
-                    .foregroundStyle(Stock.faint)
-                Text([t.lastUsedAt.map { "Used \($0.formatted(.relative(presentation: .named)))" } ?? "Never used",
-                      t.expiresAt.map { "expires \(Format.day($0))" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(Typeface.body(13))
-                    .foregroundStyle(Stock.faint)
+            layout {
+                VStack(alignment: .leading, spacing: 1) {
+                    if isThisPhone(t) {
+                        Text("THIS PHONE")
+                            .font(Typeface.body(11, .bold, relativeTo: .caption2))
+                            .tracking(1.2)
+                            .foregroundStyle(Stock.manila)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Stock.ink))
+                    }
+                    Text(t.name).font(Typeface.body(16, .semibold)).foregroundStyle(Stock.ink)
+                    Text("Can \(t.scopes.map(Self.label).joined(separator: ", "))")
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Stock.ink)
+                    Text([used, stale ? "over 30 days idle" : nil, t.expiresAt.map { "expires \(Format.day($0))" }]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Stock.faint)
+                    Text("\(t.prefix)…")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(Stock.faint)
+                        .textSelection(.enabled)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Revoke") { revoking = t }
-                    .font(Typeface.body(15, .semibold))
+                    .font(Typeface.body(14, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(Color(red: 0.66, green: 0.08, blue: 0.08))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.top, -10)
+                    .frame(minWidth: 52, minHeight: 44)
+                    .contentShape(Rectangle())
                     .disabled(gone)
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Stock.manila))
-        .opacity(gone ? 0.7 : 1)
-        .overlay {
-            if gone {
-                RubberStamp(text: "Revoked", color: Color(red: 0.66, green: 0.08, blue: 0.08))
-                    .scaleEffect(2)
-                    .transition(still ? .opacity : .scale(scale: 1.4).combined(with: .opacity))
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Stock.manila))
+            .opacity(gone ? 0.7 : 1)
+            .overlay {
+                if gone {
+                    RubberStamp(text: "Revoked", color: Color(red: 0.66, green: 0.08, blue: 0.08))
+                        .scaleEffect(1.8)
+                        .transition(still ? .opacity : .scale(scale: 2.4).combined(with: .opacity))
+                }
             }
+            .rotationEffect(.degrees(gone && !still ? 3 : 0))
         }
-        .rotationEffect(.degrees(gone && !still ? 3 : 0))
     }
 
     static func label(_ scope: String) -> String {
         switch scope {
-        case "read": "Read"
-        case "write": "Log purchases"
-        case "approve": "Approve"
-        case "admin": "Manage settings (Ledger app)"
+        case "read": "read"
+        case "write": "log"
+        case "approve": "approve"
+        case "admin": "change settings"
         default: scope
         }
     }
@@ -167,7 +190,7 @@ struct TokensScreen: View {
         do {
             try await api.page("admin/tokens", "revoke", fields: ["tokenId": .one(t.id)])
             Haptics.warning()
-            withAnimation(.easeOut(duration: 0.2)) { revoked = t.id }
+            withAnimation(.easeOut(duration: 0.25)) { revoked = t.id }
             try? await Task.sleep(for: .seconds(1))
             await load()
             revoked = nil
@@ -346,36 +369,71 @@ struct DeleteWorkspaceSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("This permanently removes \(me.workspace.name): every purchase, bucket, budget, statement and member. It can't be undone, and it's gone for everyone.")
-                    .font(Typeface.body(15))
-                    .foregroundStyle(Palette.ink2)
-                Text("Type \(me.workspace.name) to confirm.").font(Typeface.body(15, .semibold)).foregroundStyle(Palette.ink)
-                TextField(me.workspace.name, text: $typed)
-                    .font(Typeface.body(18))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairlineStrong))
-                if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
-                Button(role: .destructive) { Task { await delete() } } label: {
-                    HStack { if busy { ProgressView().tint(.white) }; Text("Delete \(me.workspace.name)") }
-                        .font(Typeface.body(18, .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(Capsule().fill(Palette.deny))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    notice
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Type \(me.workspace.name) to confirm.")
+                            .font(Typeface.body(15, .semibold))
+                            .foregroundStyle(Palette.ink)
+                        TextField(me.workspace.name, text: $typed)
+                            .font(Typeface.body(18))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(matches ? Palette.deny : Palette.hairlineStrong, lineWidth: matches ? 2 : 1))
+                    }
+                    if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
+                    Button(role: .destructive) { Task { await delete() } } label: {
+                        HStack { if busy { ProgressView().tint(.white) }; Text("Delete \(me.workspace.name)") }
+                            .font(Typeface.body(18, .semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .background(Capsule().fill(Color(red: 0.72, green: 0.1, blue: 0.11)))
+                    }
+                    .disabled(busy || !matches)
+                    .opacity(matches ? 1 : 0.4)
                 }
-                .disabled(busy || typed.trimmingCharacters(in: .whitespaces) != me.workspace.name)
-                .opacity(typed.trimmingCharacters(in: .whitespaces) == me.workspace.name ? 1 : 0.45)
-                Spacer()
+                .padding(20)
             }
-            .padding(20)
             .paperBackground()
             .navigationTitle("Delete workspace")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
         }
+    }
+
+    private var matches: Bool { typed.trimmingCharacters(in: .whitespaces) == me.workspace.name }
+
+    /// What goes, set out like the foot of a closing account.
+    private var notice: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Palette.deny).frame(height: 4).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("This permanently removes \(me.workspace.name).")
+                    .font(Typeface.display(24, relativeTo: .title2))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.bottom, 4)
+                ForEach(["Every purchase", "Every bucket and budget", "Every statement",
+                         me.members.count == 1 ? "Its one member" : "All \(me.members.count) members"], id: \.self) { line in
+                    Rule()
+                    Text(line).font(Typeface.body(17)).foregroundStyle(Palette.ink)
+                }
+                Rule(strong: true)
+                Text("It can't be undone, and it's gone for everyone.")
+                    .font(Typeface.body(17, .semibold))
+                    .foregroundStyle(Palette.deny)
+            }
+            .padding(18)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface)
+        .shadow(color: .black.opacity(0.12), radius: 7, y: 4)
     }
 
     private func delete() async {

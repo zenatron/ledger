@@ -247,7 +247,8 @@ struct CategoriesScreen: View {
         }
         .task { await load() }
         .sheet(item: $editing) { e in
-            CategorySheet(edit: e) { name, icon in
+            let all = (page?.custom ?? []) + (page?.builtIn ?? [])
+            CategorySheet(edit: e, most: max(1, all.map(\.purchases).max() ?? 1)) { name, icon in
                 editing?.name = name
                 editing?.icon = icon
                 return await save()
@@ -271,43 +272,11 @@ struct CategoriesScreen: View {
         }
     }
 
-    /// An index divider, with the cards filed behind it showing as its thickness.
     private func divider(_ c: CategoriesPage.Category, tab: HorizontalAlignment, most: Int, editable: Bool) -> some View {
-        let cards = c.purchases == 0 ? 0 : max(1, Int((Double(c.purchases) / Double(most) * 9).rounded()))
-        let face = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(alignment: Alignment(horizontal: tab, vertical: .top).horizontal, spacing: 0) {
-            Text(c.icon ?? "•")
-                .font(.system(size: 22))
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .padding(.horizontal, 14)
-                .padding(.top, 5)
-                .background(UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Stock.manila))
-                .padding(.horizontal, 8)
-            VStack(spacing: 2) {
-                Text(c.name).font(Typeface.body(17, .medium)).foregroundStyle(Stock.ink).lineLimit(2)
-                Text(c.purchases == 1 ? "1 purchase" : "\(c.purchases) purchases")
-                    .font(Typeface.body(13)).monospacedDigit().foregroundStyle(Stock.faint)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(face.fill(Stock.manila))
-        }
-        .background(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                ForEach((0..<cards).reversed(), id: \.self) { k in
-                    face.fill(Palette.dynamic(0xFBF6EA, 0xC9BFA9))
-                        .overlay(face.strokeBorder(Color.black.opacity(0.22), lineWidth: 0.7))
-                        .frame(height: 30)
-                        .offset(y: CGFloat(k + 1) * 3.5)
-                }
-            }
-            .accessibilityHidden(true)
-        }
-        .shadow(color: .black.opacity(0.1), radius: 4, y: 3)
-        .padding(.bottom, CGFloat(cards) * 3.5)
-        .contentShape(Rectangle())
+        CategoryDivider(icon: c.icon ?? "•", name: c.name,
+                        count: c.purchases == 1 ? "1 purchase" : "\(c.purchases) purchases",
+                        cards: CategoryDivider.cards(c.purchases, of: most),
+                        tab: tab)
         .contextMenu {
             if editable {
                 Button { editing = CategoryEdit(category: c, name: c.name, icon: c.icon ?? "") } label: {
@@ -363,9 +332,68 @@ struct CategoriesScreen: View {
     }
 }
 
+/// An index divider, with the cards filed behind it showing as its thickness.
+private struct CategoryDivider: View {
+    let icon: String
+    let name: String
+    let count: String
+    let cards: Int
+    var tab: HorizontalAlignment = .leading
+
+    /// Up to nine cards, against the fullest category.
+    static func cards(_ purchases: Int, of most: Int) -> Int {
+        purchases == 0 ? 0 : max(1, Int((Double(purchases) / Double(most) * 9).rounded()))
+    }
+
+    /// "✈" alone draws as a flat black glyph; ask for the colour one.
+    static func colour(_ icon: String) -> String {
+        let u = icon.unicodeScalars
+        guard u.count == 1, let s = u.first, s.properties.isEmoji, !s.properties.isEmojiPresentation, s.value > 0xFF else { return icon }
+        return icon + "\u{FE0F}"
+    }
+
+    var body: some View {
+        let face = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(alignment: tab, spacing: 0) {
+            Text(Self.colour(icon))
+                .font(.system(size: 22))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(minWidth: 24, minHeight: 27)
+                .padding(.horizontal, 14)
+                .padding(.top, 5)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Stock.manila))
+                .padding(.horizontal, 8)
+            VStack(spacing: 2) {
+                Text(name).font(Typeface.body(17, .medium)).foregroundStyle(Stock.ink).lineLimit(2)
+                Text(count).font(Typeface.body(13)).monospacedDigit().foregroundStyle(Stock.faint)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(face.fill(Stock.manila))
+        }
+        .background(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                ForEach((0..<cards).reversed(), id: \.self) { k in
+                    face.fill(Palette.dynamic(0xFBF6EA, 0xC9BFA9))
+                        .overlay(face.strokeBorder(Color.black.opacity(0.22), lineWidth: 0.7))
+                        .frame(height: 30)
+                        .offset(y: CGFloat(k + 1) * 3.5)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .shadow(color: .black.opacity(0.1), radius: 4, y: 3)
+        .padding(.bottom, CGFloat(cards) * 3.5)
+        .contentShape(Rectangle())
+    }
+}
+
 /// An emoji and a name: a new category, or a custom one renamed.
 private struct CategorySheet: View {
     let edit: CategoriesScreen.CategoryEdit
+    let most: Int
     /// Saves; returns the server's refusal, if any.
     let onSave: (String, String) async -> String?
 
@@ -376,34 +404,47 @@ private struct CategorySheet: View {
     @State private var errorText: String?
     @FocusState private var focus: Bool
 
+    private var filed: Int { edit.category?.purchases ?? 0 }
+
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
-                    TextField("🙂", text: $icon)
-                        .font(.system(size: 34))
-                        .multilineTextAlignment(.center)
-                        .frame(width: 64, height: 64)
-                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface2))
-                        .onChange(of: icon) { _, v in if v.count > 1 { icon = String(v.suffix(1)) } }
-                        .accessibilityLabel("Emoji")
-                    TextField("Name", text: $name)
-                        .font(Typeface.body(22, .medium))
-                        .foregroundStyle(Palette.ink)
-                        .focused($focus)
-                        .submitLabel(.done)
-                        .onSubmit { Task { await save() } }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // The divider being made, as it will sit in the drawer.
+                    CategoryDivider(icon: icon, name: name.isEmpty ? "Name" : name,
+                                    count: filed == 1 ? "1 purchase" : "\(filed) purchases",
+                                    cards: CategoryDivider.cards(filed, of: most), tab: .center)
+                        .frame(maxWidth: 220)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 24)
+                        .accessibilityHidden(true)
+                    HStack(spacing: 14) {
+                        TextField("🙂", text: $icon)
+                            .font(.system(size: 30))
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 60, height: 60)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
+                            .onChange(of: icon) { _, v in
+                                let c = CategoryDivider.colour(String(v.suffix(1)))
+                                // By scalars: "✈" and "✈️" compare as different strings but one character.
+                                if c.unicodeScalars.count != v.unicodeScalars.count { icon = c }
+                            }
+                            .accessibilityLabel("Emoji")
+                        LineField(placeholder: "Name", text: $name, large: true)
+                            .focused($focus)
+                            .onSubmit { Task { await save() } }
+                    }
+                    Text("It's available everywhere straight away: the new purchase form, budgets, Activity.")
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Palette.ink3)
+                        .padding(.top, 14)
+                    if let errorText {
+                        Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny).padding(.top, 12)
+                    }
                 }
-                Text("It's available everywhere straight away: the new purchase form, budgets, Activity.")
-                    .font(Typeface.body(13))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 14)
-                if let errorText {
-                    Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny).padding(.top, 12)
-                }
-                Spacer()
+                .padding(20)
             }
-            .padding(20)
             .paperBackground()
             .navigationTitle(edit.category == nil ? "New category" : "Edit category")
             .navigationBarTitleDisplayMode(.inline)
@@ -417,11 +458,11 @@ private struct CategorySheet: View {
             }
             .onAppear {
                 name = edit.name
-                icon = edit.icon
+                icon = CategoryDivider.colour(edit.icon)
                 focus = true
             }
         }
-        .presentationDetents([.height(260)])
+        .presentationDetents([.height(400), .large])
     }
 
     private func save() async {
