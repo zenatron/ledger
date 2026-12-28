@@ -1,28 +1,36 @@
 /**
  * Harmony, the household's money assistant: answering a question, and acting
  * on a proposal it made. Shared by the web's /intelligence endpoints and the
- * app's /api/v1/harmony, so both get exactly the same answers. Moved here
- * unchanged from those routes; only "who's asking" became a parameter.
+ * app's /api/v1/harmony, so both get exactly the same answers.
+ *
+ * Who answers: the grammar, instantly, when it accounts for the whole sentence.
+ * Otherwise a connected model with the household's tools (`./agent`), which can
+ * look things up and prepare changes but never make them. With no model, or a
+ * failed one, whatever the grammar could say stands.
  */
 import type { Db } from '$lib/db/types';
 import { periodTotal, categoryBreakdown, memberBreakdown } from '$lib/repo/analytics';
 import { safeToSpend } from '$lib/repo/forecast';
-import { narrateSafeToSpend } from '$lib/domain/forecast/safe-to-spend';
 import { mentionedMonthPeriod } from '$lib/domain/intelligence/briefing-scope';
 import {
 	monthPeriod,
-	yearPeriod,
-	weekPeriod,
 	previousMonthPeriod,
 	monthLabel,
 	type Period
 } from '$lib/domain/analytics/period';
 import { systemClock } from '$lib/infra/time/system-clock';
-import { parse, periodPhrase, type TimePeriod } from '$lib/intelligence/parser';
-import { answerAsk, askOutcomeToWire, ASK_FALLBACK } from '$lib/application/ask';
-import { formatPct } from '$lib/format';
+import { parse, type ParsedIntent } from '$lib/intelligence/parser';
+import { understoodWhole } from '$lib/intelligence/coverage';
+import {
+	answerAsk,
+	askOutcomeToWire,
+	buildActionOutcome,
+	deterministicAction,
+	ASK_FALLBACK
+} from '$lib/application/ask';
 import { getLlmAssist } from '$lib/infra/llm';
 import { briefingField } from '$lib/infra/llm/prompt';
+import type { LlmAssist } from '$lib/ports/llm-assist';
 import * as v from 'valibot';
 import { bucketFlowsInPeriod, createBucket } from '$lib/repo/buckets';
 import { addIncome, incomeInPeriod } from '$lib/repo/income';
@@ -33,30 +41,63 @@ import { firstAccrualAt, monthlyAccrualRule } from '$lib/application/buckets';
 import { daysInMonth, formatRRule } from '$lib/domain/recurrence/rrule';
 import { calDateInZone, zonedTimeToUtc } from '$lib/domain/time/zoned';
 import { uuidv7 } from '$lib/infra/id/uuidv7';
+import { publishChange } from '$lib/infra/events/bus';
+import { rateLimitOk } from '$lib/server/rate-limit';
+import { TOOLS, toToolError, type ToolContext } from '$lib/server/mcp/tools';
+import { validateArgs } from '$lib/server/mcp/validate';
+import { describeCall } from '$lib/server/mcp/describe';
+import { runAgent, type AgentDeps, type HistoryTurn } from './agent';
+import { ledgerAnswer, type LedgerAnswer } from './answers';
 
-export interface HarmonyWho {
-	db: Db;
-	workspace: WorkspaceRow;
-	memberId: string;
-	role: string;
+export const HISTORY_TURNS = 12;
+export const HISTORY_CHARS = 2_000;
+export const MODEL_QUESTIONS_PER_MINUTE = 20;
+/** A model that refused this fast can't take tools; one that hung won't do better. */
+const QUICK_FAILURE_MS = 10_000;
+
+export interface HarmonyDeps extends AgentDeps {
+	assistFor: (workspace: WorkspaceRow) => LlmAssist;
 }
 
-const DAY_MS = 86_400_000;
+const defaultDeps: HarmonyDeps = {
+	tools: TOOLS,
+	validateArgs,
+	describeCall,
+	assistFor: (ws) =>
+		getLlmAssist({
+			aiMode: ws.aiMode,
+			aiEndpoint: ws.aiEndpoint,
+			aiModel: ws.aiModel,
+			aiApiKey: ws.aiApiKey
+		})
+};
 
-function timeToPeriod(tp: TimePeriod, now: Date, tz: string, weekStartDay: number): Period {
-	if (tp.type === 'week') {
-		// Stepped from today so "this week" is the week containing it, on the
-		// workspace's own week-start convention — the same one the analytics
-		// screens page by.
-		const base = calDateInZone(new Date(now.getTime() + (tp.weekOffset ?? 0) * 7 * DAY_MS), tz);
-		return weekPeriod(base, weekStartDay);
-	}
-	const date = tp.month ? { y: tp.year, m: tp.month, d: 1 } : { y: tp.year, m: 7, d: 1 };
-	return tp.type === 'year' ? yearPeriod(date) : monthPeriod(date);
+/**
+ * The browser session as a tool context. A signed-in member may do in Harmony
+ * what they may do on the screens: never `admin`, which no tool has anyway.
+ */
+export function sessionContext(db: Db, locals: App.Locals): ToolContext {
+	return {
+		db,
+		deps: {
+			clock: systemClock,
+			ids: uuidv7,
+			// Read on first use: most questions never notify anyone.
+			get notifier() {
+				return locals.deps.notifier;
+			}
+		},
+		authed: {
+			tokenId: 'session',
+			scopes: ['read', 'write', 'approve'],
+			workspace: locals.workspace!,
+			member: locals.member!,
+			user: locals.user!
+		},
+		now: systemClock.now()
+	};
 }
 
-// Standalone endpoint: SvelteKit's form-action CSRF check doesn't cover it, and
-// this one both reads workspace data and can create buckets.
 /**
  * A compact, factual snapshot of the workspace's money, computed entirely by the
  * deterministic core. It is the *only* ground the LLM is allowed to answer from:
@@ -149,165 +190,186 @@ async function buildBriefing(
 	return lines.filter(Boolean).join('\n');
 }
 
-export async function ask(who: HarmonyWho, body: unknown): Promise<Record<string, unknown>> {
-	const query = (body as { query?: unknown } | null)?.query;
-	if (!query || typeof query !== 'string') {
+function cleanHistory(raw: unknown): HistoryTurn[] {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.slice(-HISTORY_TURNS)
+		.filter(
+			(t): t is HistoryTurn =>
+				(t?.role === 'user' || t?.role === 'assistant') && typeof t.text === 'string' && !!t.text
+		)
+		.map((t) => ({ role: t.role, text: t.text.slice(0, HISTORY_CHARS) }));
+}
+
+/** One model question at a time per member, and only so many a minute. */
+const inFlight = new Set<string>();
+
+const fromLedger = (reply: Record<string, unknown>) => ({ ...reply, via: 'ledger' });
+
+export async function ask(
+	ctx: ToolContext,
+	body: unknown,
+	harmony: HarmonyDeps = defaultDeps
+): Promise<Record<string, unknown>> {
+	const raw = body as { query?: unknown; history?: unknown } | null;
+	if (!raw?.query || typeof raw.query !== 'string') {
 		return { intent: 'unknown', raw: '' };
 	}
+	const query = raw.query.slice(0, HISTORY_CHARS);
+	// Sending a history, even an empty one, is how a client says it can show
+	// things to confirm. One that doesn't is never sent any.
+	const showsActions = Array.isArray(raw.history);
+	const history = cleanHistory(raw.history);
 
-	const db = who.db;
-	const ws = who.workspace;
-	const scope = {
-		workspaceId: ws.id,
-		viewerId: who.memberId,
-		timezone: ws.timezone
-	};
-	const currency = ws.currency;
-	const now = systemClock.now();
-	const today = calDateInZone(now, scope.timezone);
+	const ws = ctx.authed.workspace;
+	const now = ctx.now;
 	// "This month" and friends resolve on the workspace's wall clock, not the
 	// server's — otherwise a UTC server mis-answers a UTC+13 workspace for the
 	// first 13 hours after a month turns.
-	const parsed = parse(query, now, scope.timezone);
+	const parsed = parse(query, now, ws.timezone);
+	const assist = harmony.assistFor(ws);
 
-	// The optional model. Absent by default, in which case every path below is
-	// exactly what it would have been with no model at all.
-	const assist = getLlmAssist({
-		aiMode: ws.aiMode,
-		aiEndpoint: ws.aiEndpoint,
-		aiModel: ws.aiModel,
-		aiApiKey: ws.aiApiKey
-	});
+	// What the grammar would propose, if it read this as a command.
+	const action = deterministicAction(parsed);
+	const proposal = action ? buildActionOutcome(action, ws.currency, query) : null;
+	let looked: LedgerAnswer | null | undefined;
+	const lookUp = async () => (looked ??= await ledgerAnswer(ctx, parsed, query));
+	const grammar = async (): Promise<Record<string, unknown> | null> => {
+		if (proposal) return fromLedger(askOutcomeToWire(proposal));
+		const found = await lookUp();
+		return found && fromLedger(found.reply);
+	};
 
-	/*
-	 * Everything except the four data-backed intents is decided in
-	 * `application/ask`: deterministic parser first, then a constrained model
-	 * command, then the out-of-scope refusal, then narration. A null back means
-	 * this is one of those data intents, answered from the repositories below.
-	 * The briefing is a thunk so it is only built on the one path that needs it.
-	 *
-	 * The wider window: when a question names a month the deterministic parser
-	 * didn't recognize (so it lands on narration), the briefing is built around
-	 * that month too and the scope guard is told about it — the model answers
-	 * from real figures for the month asked about instead of refusing.
-	 */
+	if (parsed.intent !== 'unknown') {
+		// A client that can't confirm has only ever acted on the grammar's own
+		// proposals, so those are never taken away from it.
+		const keep = proposal && !showsActions;
+		const whole =
+			understoodWhole(query, parsed) &&
+			// A "category" or "person" that matches none may not have been one.
+			(proposal !== null || !assist.available || !(await lookUp())?.unmatched);
+		if (keep || whole) return (await grammar())!;
+	}
+
+	if (!assist.available) {
+		return (await grammar()) ?? (await narrate(ctx, assist, query, parsed));
+	}
+
+	const member = ctx.authed.member.id;
+	const busy = inFlight.has(member);
+	if (busy || !rateLimitOk(`harmony-model:${member}`, MODEL_QUESTIONS_PER_MINUTE, 60_000)) {
+		return (
+			(await grammar()) ?? {
+				intent: 'unknown',
+				raw: query,
+				answer: busy
+					? 'Harmony is still working on your last question. Try again in a moment.'
+					: 'That is a lot of questions at once. Try again in a minute.'
+			}
+		);
+	}
+
+	inFlight.add(member);
+	try {
+		// Older clients keep the model's proposals in the shape they know.
+		if (!showsActions && parsed.intent === 'unknown') {
+			const guess = await assist.parseCommand({ query });
+			if (guess && guess.intent !== 'unknown') {
+				const outcome = buildActionOutcome(guess, ws.currency, query);
+				if (outcome) return { ...askOutcomeToWire(outcome), via: 'model' };
+			}
+		}
+
+		const startedAt = Date.now();
+		const result = await runAgent(harmony, {
+			ctx,
+			assist,
+			question: query,
+			history,
+			readOnly: !showsActions
+		});
+		if (result) {
+			return {
+				intent: 'answer',
+				answer: result.answer,
+				...(result.actions.length ? { actions: result.actions } : {}),
+				...(result.sources.length ? { sources: result.sources } : {}),
+				via: 'model'
+			};
+		}
+
+		const known = await grammar();
+		if (known) return known;
+		if (Date.now() - startedAt > QUICK_FAILURE_MS) {
+			return { intent: 'unknown', raw: query, answer: ASK_FALLBACK, via: 'ledger' };
+		}
+		// Perhaps a model that can't take tools: the narrower ways still work.
+		return await narrate(
+			ctx,
+			showsActions ? assist : { ...assist, parseCommand: async () => null },
+			query,
+			parsed
+		);
+	} catch (e) {
+		console.log(
+			JSON.stringify({ level: 'error', msg: 'harmony: ask failed', err: (e as Error).message })
+		);
+		return (
+			(await grammar()) ?? { intent: 'unknown', raw: query, answer: ASK_FALLBACK, via: 'ledger' }
+		);
+	} finally {
+		inFlight.delete(member);
+	}
+}
+
+/**
+ * The path for a sentence the grammar didn't parse when tools aren't in play:
+ * a constrained command, then a narrated briefing, else the fallback.
+ *
+ * The wider window: when a question names a month the briefing doesn't carry by
+ * default, it is built around that month too and the scope guard is told, so
+ * the model answers from real figures instead of refusing.
+ */
+async function narrate(
+	ctx: ToolContext,
+	assist: LlmAssist,
+	query: string,
+	parsed: ParsedIntent
+): Promise<Record<string, unknown>> {
+	const ws = ctx.authed.workspace;
+	const now = ctx.now;
+	const today = calDateInZone(now, ws.timezone);
+	const scope = { workspaceId: ws.id, viewerId: ctx.authed.member.id, timezone: ws.timezone };
+
 	const mentioned = mentionedMonthPeriod(query, today);
-	const lastMonthForCover = previousMonthPeriod(today);
-	const isCoveredByDefault =
+	const lastMonth = previousMonthPeriod(today);
+	const covered =
 		mentioned &&
 		((mentioned.y === today.y && mentioned.m === today.m) ||
-			(mentioned.y === lastMonthForCover.from.y && mentioned.m === lastMonthForCover.from.m));
+			(mentioned.y === lastMonth.from.y && mentioned.m === lastMonth.from.m));
 	const focus =
-		mentioned && !isCoveredByDefault
+		mentioned && !covered
 			? {
 					period: monthPeriod({ y: mentioned.y, m: mentioned.m, d: 1 }),
 					label: `${mentioned.mention.charAt(0).toUpperCase()}${mentioned.mention.slice(1)}`
 				}
 			: null;
-	const coveredMonths = focus ? [{ y: mentioned!.y, m: mentioned!.m }] : undefined;
 
 	const outcome = await answerAsk(
 		{
 			assist,
-			briefing: () => buildBriefing(db, scope, ws, now, today, focus),
-			currency,
+			briefing: () => buildBriefing(ctx.db, scope, ws, now, today, focus),
+			currency: ws.currency,
 			today,
-			coveredMonths
+			coveredMonths: focus ? [{ y: mentioned!.y, m: mentioned!.m }] : undefined
 		},
 		{ query, parsed }
 	);
-	if (outcome) return askOutcomeToWire(outcome);
-
-	if (parsed.intent === 'safe_to_spend') {
-		const sts = await safeToSpend(db, scope, now);
-		const read = narrateSafeToSpend(sts, (m) => Money.of(m, currency).format());
-		return {
-			intent: parsed.intent,
-			answer: `${read.text} Free to spend: ${Money.of(sts.freeMinor, currency).format()}.`,
-			highlight: Number(sts.freeMinor)
-		};
-	}
-
-	if (parsed.intent === 'spending_query') {
-		const period = timeToPeriod(parsed.period, now, scope.timezone, ws.weekStartDay);
-		const total = await periodTotal(db, scope, period, now);
-		const categories = await categoryBreakdown(db, scope, period, now);
-		const members = await memberBreakdown(db, scope, period, now);
-		const income = await incomeInPeriod(db, ws.id, period, scope.timezone, today);
-		let answer: string;
-		let detail: unknown[] = [];
-		let highlight: number | null = null;
-
-		if (parsed.category) {
-			const matched = categories.filter((c) =>
-				c.name.toLowerCase().includes(parsed.category!.toLowerCase())
-			);
-			if (matched.length > 0) {
-				const catTotal = matched.reduce((s, c) => s + c.totalMinor, 0n);
-				answer = `${Money.of(catTotal, currency).format()} spent on ${matched.map((c) => c.name).join(', ')} ${periodPhrase(parsed.period)}`;
-				detail = matched.map((c) => ({ label: c.name, amountMinor: c.totalMinor.toString() }));
-				highlight = Number(catTotal);
-			} else {
-				answer = `No spending found for "${parsed.category}" ${periodPhrase(parsed.period)}`;
-			}
-		} else if (parsed.member) {
-			const matched = members.filter((m) =>
-				m.name.toLowerCase().includes(parsed.member!.toLowerCase())
-			);
-			if (matched.length > 0) {
-				const mTotal = matched.reduce((s, m) => s + m.totalMinor, 0n);
-				answer = `${matched[0].name} spent ${Money.of(mTotal, currency).format()} ${periodPhrase(parsed.period)}`;
-				highlight = Number(mTotal);
-			} else {
-				answer = `No spending found for "${parsed.member}" ${periodPhrase(parsed.period)}`;
-			}
-		} else {
-			answer = `Total spending in ${parsed.period.label}: ${Money.of(total, currency).format()}`;
-			if (income > 0n) {
-				const pct = Number((total * 1000n) / income) / 10;
-				answer += ` (${formatPct(pct)} of income)`;
-			}
-			detail = categories
-				.slice(0, 5)
-				.map((c) => ({ label: c.name, amountMinor: c.totalMinor.toString() }));
-		}
-
-		return { intent: parsed.intent, answer, detail, highlight };
-	}
-
-	if (parsed.intent === 'net_position') {
-		const period = timeToPeriod(parsed.period, now, scope.timezone, ws.weekStartDay);
-		const total = await periodTotal(db, scope, period, now);
-		const income = await incomeInPeriod(db, ws.id, period, scope.timezone, today);
-		const bucket = await bucketFlowsInPeriod(db, ws.id, period, scope.timezone, {
-			viewerId: scope.viewerId,
-			now
-		});
-		const savings = bucket.setAsideMinor;
-		const net = income - total - savings + bucket.releasedMinor;
-		const pct = income > 0n ? Number((net * 1000n) / income) / 10 : 0;
-
-		let answer = `In ${parsed.period.label}: `;
-		answer += `${Money.of(income, currency).format()} in, `;
-		answer += `${Money.of(total, currency).format()} out`;
-		if (savings > 0n) answer += `, ${Money.of(savings, currency).format()} saved`;
-		answer += `. Net: ${Money.of(net, currency).format()}`;
-		if (income > 0n) answer += ` (${formatPct(pct)} free)`;
-
-		return { intent: parsed.intent, answer };
-	}
-
-	if (parsed.intent === 'incomplete') {
-		return {
-			intent: parsed.intent,
-			answer: `That needs ${parsed.missing.join(' and ')}.`
-		};
-	}
-
-	// `answerAsk` covers every remaining intent, so this is unreachable — but the
-	// three branches above are the only thing telling TypeScript so, and the
-	// deterministic reply is the right thing to send if that ever stops holding.
-	return { intent: 'unknown', raw: query, answer: ASK_FALLBACK };
+	if (!outcome) return { intent: 'unknown', raw: query, answer: ASK_FALLBACK };
+	return {
+		...askOutcomeToWire(outcome),
+		via: outcome.kind === 'answer' ? 'model' : 'ledger'
+	};
 }
 
 const deps = { clock: systemClock, ids: uuidv7 };
@@ -370,14 +432,85 @@ const BodySchema = v.object({
 	proposal: ProposalSchema
 });
 
-export async function execute(who: HarmonyWho, body: unknown): Promise<Record<string, unknown>> {
+const ToolProposalSchema = v.object({
+	intent: v.literal('tool'),
+	tool: v.string(),
+	args: v.optional(v.record(v.string(), v.unknown()), {})
+});
+
+const TARGETS: [RegExp, string][] = [
+	[/bucket/, 'buckets'],
+	[/recurring/, 'recurring'],
+	[/income/, 'income'],
+	[/budget/, 'analytics'],
+	[/./, 'purchases']
+];
+
+const ID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+/** "(uuid)", "Bucket id uuid." and a bare one. */
+const IDS = new RegExp(`\\s?\\((?:id:? )?${ID}\\)|\\s?\\b\\w+ id:? ${ID}\\.?|\\s?${ID}`, 'g');
+
+/** Ids are for programs; the person reads the sentence. */
+const withoutIds = (text: string) => text.replace(IDS, '');
+
+/**
+ * A confirmed action. Nothing from the card is trusted: the tool, the scope and
+ * the arguments are all checked again here, and the handler applies the same
+ * rules it does for MCP.
+ */
+async function runTool(
+	ctx: ToolContext,
+	proposal: v.InferOutput<typeof ToolProposalSchema>,
+	harmony: HarmonyDeps
+): Promise<Record<string, unknown>> {
+	const refuse = (answer: string) => ({ intent: 'tool', answer, isError: true });
+	const tool = harmony.tools.find((t) => t.name === proposal.tool);
+	if (!tool || tool.scope === 'read') return refuse('Harmony can’t do that.');
+	if (!ctx.authed.scopes.includes(tool.scope)) {
+		return refuse('This sign-in isn’t allowed to do that.');
+	}
+	const checked = harmony.validateArgs(tool, proposal.args);
+	if (!checked.ok) return refuse(checked.message);
+
+	// Asked first: afterwards the thing may no longer be there to describe.
+	const target =
+		(await harmony.describeCall(ctx, tool, checked.args).then(
+			(card) => card.target,
+			() => undefined
+		)) ?? TARGETS.find(([re]) => re.test(tool.name))![1];
+	try {
+		const result = await tool.handler(ctx, checked.args);
+		const answer = withoutIds(result.text);
+		if (result.isError) return refuse(answer);
+		publishChange(ctx.authed.workspace.id);
+		return { intent: 'tool', answer, target };
+	} catch (e) {
+		const message = toToolError(e);
+		if (message) return refuse(message);
+		throw e;
+	}
+}
+
+export async function execute(
+	ctx: ToolContext,
+	body: unknown,
+	harmony: HarmonyDeps = defaultDeps
+): Promise<Record<string, unknown>> {
+	const tool = v.safeParse(v.object({ proposal: ToolProposalSchema }), body);
+	if (tool.success) return runTool(ctx, tool.output.proposal, harmony);
+
 	const parsed = v.safeParse(BodySchema, body);
 	if (!parsed.success) {
 		return { intent: 'error', answer: 'That proposal is not valid.' };
 	}
 
 	const proposal = parsed.output.proposal;
-	const ws = who.workspace;
+	// Every other proposal but opening a page writes something.
+	if (proposal.intent !== 'navigate' && !ctx.authed.scopes.includes('write')) {
+		return { intent: 'error', answer: 'This sign-in isn’t allowed to do that.' };
+	}
+	const ws = ctx.authed.workspace;
+	const memberId = ctx.authed.member.id;
 	const currency = ws.currency;
 	const timezone = ws.timezone;
 	const now = systemClock.now();
@@ -404,15 +537,16 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 			}
 			const day = normalizeDay(proposal.dayOfMonth);
 			const rrule = monthlyAccrualRule(day, today);
-			await createBucket(who.db, deps, {
+			await createBucket(ctx.db, deps, {
 				workspaceId: ws.id,
-				memberId: who.memberId,
+				memberId,
 				name,
 				amountMinor: amount.minor,
 				currency,
 				rrule,
 				nextAccrualAt: firstAccrualAt(rrule, today, timezone)
 			});
+			publishChange(ws.id);
 			return {
 				intent: 'create_bucket',
 				answer: `Bucket “${name}” created: ${amount.format()}/mo on ${day === -1 ? 'the last day' : `day ${day}`}.`,
@@ -423,7 +557,7 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 		if (proposal.intent === 'set_budget') {
 			// Same rule as the settings screen and the MCP tool: budgets are the
 			// owner's to set.
-			if (who.role !== 'owner') {
+			if (ctx.authed.member.role !== 'owner') {
 				return {
 					intent: 'set_budget',
 					answer: 'Only the workspace owner can set budgets.'
@@ -436,7 +570,7 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 			let categoryId: string | null = null;
 			let categoryName = 'Everything';
 			if (!isOverall) {
-				const cats = await listCategories(who.db, ws.id);
+				const cats = await listCategories(ctx.db, ws.id);
 				const needle = proposal.category.toLowerCase();
 				const hit =
 					cats.find((c) => c.name.toLowerCase() === needle) ??
@@ -457,13 +591,14 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 				proposal.period === 'week'
 					? schedulableBudgetWeeks(today, ws.weekStartDay)[0]
 					: `${today.y}-${String(today.m).padStart(2, '0')}-01`;
-			await setBudget(who.db, deps.ids, {
+			await setBudget(ctx.db, deps.ids, {
 				workspaceId: ws.id,
 				categoryId,
 				amountMinor: amount.minor,
 				effectiveFrom: from,
 				period: proposal.period
 			});
+			publishChange(ws.id);
 			return {
 				intent: 'set_budget',
 				answer: `${proposal.period === 'week' ? 'Weekly' : 'Monthly'} budget for ${categoryName} set to ${amount.format()}, from this ${proposal.period}.`,
@@ -488,9 +623,9 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 			const rrule = proposal.monthly
 				? formatRRule({ start, freq: 'monthly', interval: 1, byMonthDay: day })
 				: null;
-			await addIncome(who.db, deps, {
+			await addIncome(ctx.db, deps, {
 				workspaceId: ws.id,
-				memberId: who.memberId,
+				memberId,
 				source,
 				amountMinor: amount.minor,
 				currency,
@@ -498,6 +633,7 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 				rrule,
 				note: null
 			});
+			publishChange(ws.id);
 			return {
 				intent: 'create_income',
 				answer: proposal.monthly

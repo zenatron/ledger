@@ -81,6 +81,23 @@ export interface AskInput {
 	parsed: ParsedIntent;
 }
 
+/** Answered from the repositories, not from anything here. */
+const DATA_INTENTS = new Set<ParsedIntent['intent']>([
+	'spending_query',
+	'safe_to_spend',
+	'net_position',
+	'incomplete',
+	'upcoming_bills',
+	'pending_approvals',
+	'bucket_balances',
+	'biggest_purchases',
+	'settlement',
+	'budgets_left'
+]);
+
+/** Added only where no model is connected, since one would help here. */
+export const CONNECT_HINT = 'Connecting a model in Settings lets Harmony answer more.';
+
 /** The deterministic reply when nothing — parser, model, or briefing — landed. */
 export const ASK_FALLBACK =
 	'I couldn\'t understand that. Try a question like "how much did I spend on groceries last month?" or a command like "create a travel bucket of 500/mo".';
@@ -343,14 +360,7 @@ export async function answerAsk(deps: AskDeps, input: AskInput): Promise<AskOutc
 	}
 
 	// The data intents belong to the route.
-	if (
-		parsed.intent === 'spending_query' ||
-		parsed.intent === 'safe_to_spend' ||
-		parsed.intent === 'net_position' ||
-		parsed.intent === 'incomplete'
-	) {
-		return null;
-	}
+	if (DATA_INTENTS.has(parsed.intent)) return null;
 
 	// 2. Stumped, so let the model try for a safe, constructive action. Garbage
 	//    or `unknown` falls straight through to the refusal checks below.
@@ -373,7 +383,11 @@ export async function answerAsk(deps: AskDeps, input: AskInput): Promise<AskOutc
 		if (answer) return { kind: 'answer', answer };
 	}
 
-	return { kind: 'refusal', raw: query, answer: ASK_FALLBACK };
+	return {
+		kind: 'refusal',
+		raw: query,
+		answer: assist.available ? ASK_FALLBACK : `${ASK_FALLBACK} ${CONNECT_HINT}`
+	};
 }
 
 /**
