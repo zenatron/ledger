@@ -111,6 +111,7 @@ struct PurchaseForm: View {
             if MoneyField.isPositive(amount) {
                 Text(against)
                     .font(Typeface.body(14))
+                    .multilineTextAlignment(.center)
                     .monospacedDigit()
                     .foregroundStyle(MoneyField.minor(amount, currency) > agreed ? Palette.pending : Palette.ink3)
             }
