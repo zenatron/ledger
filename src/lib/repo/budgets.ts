@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, isNull, lt, or } from 'drizzle-orm';
 import type { Db } from '$lib/db/types';
-import { budget } from '$lib/db/schema';
+import { budget, category } from '$lib/db/schema';
 import { weekPeriod } from '$lib/domain/analytics/period';
 import type { IdGenerator } from '$lib/ports/id-generator';
 
@@ -117,3 +117,21 @@ export function schedulableBudgetWeeks(
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Every budget line of a workspace, past, current and scheduled. Household-wide. */
+export async function listBudgets(db: Db, workspaceId: string) {
+	return db
+		.select({
+			id: budget.id,
+			categoryId: budget.categoryId,
+			categoryName: category.name,
+			period: budget.period,
+			amountMinor: budget.amountMinor,
+			effectiveFrom: budget.effectiveFrom,
+			effectiveTo: budget.effectiveTo
+		})
+		.from(budget)
+		.leftJoin(category, eq(budget.categoryId, category.id))
+		.where(eq(budget.workspaceId, workspaceId))
+		.orderBy(asc(budget.effectiveFrom));
+}

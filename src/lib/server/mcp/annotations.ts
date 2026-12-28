@@ -62,6 +62,7 @@ const SAFE_WRITES = new Set([
 	'create_bucket',
 	'add_income',
 	'sleep_on_purchase',
+	'create_category',
 	// Reversible in one move, losing nothing.
 	'pause_recurring',
 	'resume_recurring',
@@ -69,7 +70,8 @@ const SAFE_WRITES = new Set([
 	'pause_bucket',
 	'resume_bucket',
 	'wake_purchase',
-	'extend_hold'
+	'extend_hold',
+	'set_notification_setting'
 ]);
 
 /**
@@ -91,7 +93,19 @@ const IDEMPOTENT_WRITES = new Set([
 	'unseal_purchase',
 	'cancel_purchase',
 	'approve_purchase',
-	'deny_purchase'
+	'deny_purchase',
+	'override_denial',
+	'set_purchase_category',
+	'recategorize_purchases',
+	'set_purchase_note',
+	'set_purchase_merchant',
+	'delete_purchase',
+	'delete_recurring',
+	'remove_budget',
+	'rename_category',
+	'delete_category',
+	'set_notification_setting',
+	'set_allowance'
 ]);
 
 export function annotationsFor(tool: { name: string; scope: ApiScope }): ToolAnnotations {
