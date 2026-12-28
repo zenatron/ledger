@@ -18,7 +18,11 @@ struct PurchaseRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        // At the largest text the figure gets its own line rather than squeezing the name.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        layout {
             PurchaseThumb(item: item)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -43,8 +47,8 @@ struct PurchaseRow: View {
                     .font(Typeface.body(15))
                     .lineLimit(lines)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 3) {
+            if !large { Spacer(minLength: 8) }
+            VStack(alignment: large ? .leading : .trailing, spacing: 3) {
                 Text(Format.money(item.amountMinor, item.currency))
                     .font(Typeface.body(17, .semibold))
                     .monospacedDigit()
@@ -57,6 +61,7 @@ struct PurchaseRow: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 

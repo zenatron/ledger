@@ -151,9 +151,9 @@ for n in want:
         shoot(f'{out}/{n}.png', foot=None)
     elif n == 'gift':
         sc.render.resolution_x = sc.render.resolution_y = size
-        c.data.lens = 96; c.data.shift_y = 0
-        shoot(f'{out}/{n}.png', foot=(.5, .2), pool=(.46, .14))
+        c.data.lens = 122; c.data.shift_y = 0
+        shoot(f'{out}/{n}.png', foot=(.5, .15), pool=(.5, .14))
     else:
         sc.render.resolution_x = sc.render.resolution_y = size
-        c.data.lens = 92; c.data.shift_y = .04
-        shoot(f'{out}/{n}.png', foot=(.5, .12), pool=(.34, .1))
+        c.data.lens = 108; c.data.shift_y = .03
+        shoot(f'{out}/{n}.png', foot=(.5, .08), pool=(.4, .09))

@@ -56,6 +56,7 @@ struct SafeToSpendCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Overline(text: overline, color: Self.engraved)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                         .fixedSize(horizontal: false, vertical: true)
                     if revealed {
                         Image(systemName: "chevron.down")
@@ -142,6 +143,7 @@ struct SafeToSpendCard: View {
                     } else {
                         Text(footnote(sts))
                             .font(Typeface.body(13))
+                            .fixedSize(horizontal: false, vertical: true)
                             .foregroundStyle(Palette.ink3)
                             .monospacedDigit()
                             .padding(.top, 6)

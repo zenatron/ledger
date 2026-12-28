@@ -20,7 +20,7 @@ struct ApprovalStamp: View {
     var onDone: () -> Void = {}
 
     /// Half the mark's height, tilt included, and a little air.
-    private static let reach: CGFloat = 92
+    static let reach: CGFloat = 92
 
     private enum Step { case away, down, lifted }
 
