@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { subscribe } from '$lib/infra/events/bus';
 import { dispatch } from './server';
 import { TOOLS, type ToolContext } from './tools';
 import type { ApiScope } from '$lib/server/repo/api-tokens';
@@ -93,6 +94,31 @@ describe('tools', () => {
 		const r = await call('list_categories', {});
 		expect(r.structuredContent.result[0].name).toBe('Furniture');
 		expect(Array.isArray(r.structuredContent)).toBe(false);
+	});
+
+	it('tells open pages after a change, but not about a sealed gift', async () => {
+		const heard: string[] = [];
+		const stop = subscribe(ctx.authed.workspace.id, {
+			memberId: h.ids.partner,
+			send: (json) => heard.push(json)
+		});
+		const changes = () => heard.filter((m) => m.includes('"workspace"')).length;
+
+		await call('list_categories', {});
+		await call('pause_bucket', { bucket_id: 'no such bucket' });
+		expect(changes()).toBe(0);
+		await call('pause_bucket', { bucket_id: 'Travel' });
+		expect(changes()).toBe(1);
+
+		await call('set_purchase_note', { purchase_id: h.ids.sealedByOwner, note: 'ribbon' });
+		await call('log_purchase', {
+			item: 'Another surprise',
+			amount: '5',
+			hide_from: ['Sam'],
+			reveal_on: '2027-01-20'
+		});
+		expect(changes()).toBe(1);
+		stop();
 	});
 
 	it('does not leak what went wrong inside', async () => {

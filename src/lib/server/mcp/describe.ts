@@ -13,10 +13,10 @@ import { and, eq } from 'drizzle-orm';
 import { Money } from '$lib/domain/money/money';
 import { PurchaseStateError } from '$lib/domain/purchase/purchase';
 import { calDateInZone, zonedTimeToUtc } from '$lib/domain/time/zoned';
-import { weekPeriod } from '$lib/domain/analytics/period';
 import {
 	addDays,
 	describeRecurrence,
+	formatRRule,
 	parseRRule,
 	type Recurrence
 } from '$lib/domain/recurrence/rrule';
@@ -26,10 +26,20 @@ import { listPurchases, loadPurchase } from '$lib/repo/purchases';
 import { listBuckets } from '$lib/repo/buckets';
 import { listIncome } from '$lib/repo/income';
 import { listMembers } from '$lib/repo/workspaces';
-import { accountLabel, getAccount, listAccounts } from '$lib/repo/accounts';
+import { schedulableBudgetMonths, schedulableBudgetWeeks } from '$lib/repo/budgets';
+import { firstAccrualAt } from '$lib/application/buckets';
+import { recurrenceFromFields } from '$lib/domain/recurrence/from-fields';
+import { accountLabel, getAccount } from '$lib/repo/accounts';
 import { annotationsFor } from './annotations';
 import { isCalendarDate, validateArgs } from './validate';
-import type { McpTool, ToolContext } from './tools';
+import {
+	resolveAccount,
+	resolveBucket,
+	resolveCategory,
+	resolveMember,
+	type McpTool,
+	type ToolContext
+} from './tools';
 
 export interface CallCard {
 	title: string;
@@ -59,12 +69,14 @@ type Kind =
 	| 'merchant'
 	| 'budget';
 
-/** Kinds the tools also accept by name, so the card has to read them that way. */
-const NAMEABLE: Partial<Record<Kind, string>> = {
-	category: 'category',
-	member: 'member',
-	bucket: 'bucket',
-	account: 'card or account'
+/** Kinds the tools also accept by name, read with the tools' own resolvers. */
+const RESOLVERS: Partial<
+	Record<Kind, (ctx: ToolContext, ref: string, choice: BucketChoice) => Promise<{ id: string }>>
+> = {
+	category: resolveCategory,
+	member: resolveMember,
+	bucket: resolveBucket,
+	account: resolveAccount
 };
 
 /** Which buckets a tool chooses a name from. */
@@ -178,6 +190,19 @@ class Card {
 		return v === undefined || v.toLowerCase() === 'none' ? null : v;
 	}
 
+	ownerOnly(what: string) {
+		if (this.ctx.authed.member.role !== 'owner') {
+			throw new CardError(`Only a workspace owner can ${what}.`);
+		}
+	}
+
+	/** Money already spent can't be dated ahead, which the tools refuse too. */
+	pastDay(raw: string): string {
+		const shown = this.day(raw);
+		if (raw > iso(this.today)) throw new CardError("You can't have bought it in the future");
+		return shown;
+	}
+
 	// ---- formatting ----------------------------------------------------------
 
 	money(minor: bigint, currency = this.ctx.authed.workspace.currency): string {
@@ -289,47 +314,16 @@ class Card {
 		return listBuckets(this.ctx.db, this.ctx.authed.workspace.id, seal, { archived });
 	}
 
-	/** What a name may refer to: the same candidates the tools choose among. */
-	private async candidates(kind: Kind, choice: BucketChoice): Promise<[string, string][]> {
-		if (kind === 'bucket') {
-			return (await this.buckets(choice.archived))
-				.filter((r) => !choice.mine || r.bucket.memberId === this.ctx.authed.member.id)
-				.map((r) => [r.bucket.id, r.bucket.name]);
-		}
-		if (kind === 'account') {
-			const rows = await listAccounts(this.ctx.db, this.ctx.authed.workspace.id);
-			return rows.map((a) => [a.id, a.name]);
-		}
-		return [...(await this.names(kind))];
-	}
-
 	/**
-	 * An id, else an exact name, else the only name containing the text: the
-	 * rule the tools use, so the card names what the call would act on. Unknown
-	 * and hidden are deliberately one answer.
+	 * An id, or a name read exactly as the tool will read it, so the card names
+	 * what the call would act on. Unknown and hidden ids are one answer.
 	 */
 	async resolve(kind: Kind, ref: string, choice: BucketChoice = {}) {
 		let id = ref;
-		const noun = NAMEABLE[kind];
 		if (!UUID.test(ref)) {
-			if (!noun) throw new CardError(NOT_FOUND);
-			const want = ref.trim().toLowerCase();
-			if (kind === 'member' && (want === 'me' || want === 'myself')) {
-				id = this.ctx.authed.member.id;
-			} else {
-				const all = await this.candidates(kind, choice);
-				const exact = all.filter(([, name]) => name.toLowerCase() === want);
-				const found = exact.length
-					? exact
-					: all.filter(([, name]) => name.toLowerCase().includes(want));
-				if (!want || found.length === 0) {
-					throw new CardError(`No ${noun} matches "${clean(ref, 60)}".`);
-				}
-				if (found.length > 1) {
-					throw new CardError(`"${clean(ref, 60)}" matches more than one ${noun}.`);
-				}
-				id = found[0][0];
-			}
+			const resolver = RESOLVERS[kind];
+			if (!resolver) throw new CardError(NOT_FOUND);
+			id = (await resolver(this.ctx, ref, choice)).id;
 		}
 		const name = await this.find(kind, id);
 		if (name === null) throw new CardError(NOT_FOUND);
@@ -519,7 +513,7 @@ async function newPurchase(c: Card, verb: string, confirm: string, logged: boole
 	if (accountId) c.line('Card', await c.name('account', accountId));
 	if (logged) {
 		const spent = c.str('spent_at');
-		c.line('Date', spent ? c.day(spent) : c.instant(c.ctx.now));
+		c.line('Date', spent ? c.pastDay(spent) : c.instant(c.ctx.now));
 	}
 
 	const hidden = (c.take('hide_from') as unknown[] | undefined)?.map(String).filter(Boolean) ?? [];
@@ -676,7 +670,7 @@ const CARDS: Record<string, Build> = {
 		const approved = p.full.approvedAmount ?? p.full.requestedAmount;
 		c.line('Approved for', c.money(approved.minor, p.view.currency));
 		const date = c.str('date');
-		c.line('Date', date ? c.day(date) : c.instant(c.ctx.now));
+		c.line('Date', date ? c.pastDay(date) : c.instant(c.ctx.now));
 		c.line('Asked by', p.view.requesterName);
 		c.line('Category', p.view.categoryName);
 	},
@@ -723,16 +717,28 @@ const CARDS: Record<string, Build> = {
 	let_go_purchase: onPurchase((n) => `Let go of ${n}`, 'Let it go'),
 
 	set_budget: async (c) => {
-		const categoryId = c.str('category_id') ?? null;
-		const name = categoryId ? await c.name('category', categoryId) : null;
-		head(c, name ? `Set the ${name} budget` : 'Set the overall budget', 'Set budget', 'analytics');
+		c.ownerOnly('set budgets');
+		const ref = c.str('category_id');
+		const category = ref ? await c.resolve('category', ref) : null;
+		head(
+			c,
+			category ? `Set the ${category.name} budget` : 'Set the overall budget',
+			'Set budget',
+			'analytics'
+		);
 		const weekly = c.str('period') === 'week';
 		const month = c.str('effective_month');
 		const week = c.str('effective_week');
-		const today = c.today;
-		const from = weekly
-			? (week ?? iso(weekPeriod(today, c.ctx.authed.workspace.weekStartDay).from))
-			: `${month ?? iso(today).slice(0, 7)}-01`;
+		const weeks = schedulableBudgetWeeks(c.today, c.ctx.authed.workspace.weekStartDay);
+		const months = schedulableBudgetMonths(c.today);
+		const chosen = weekly ? (week ?? weeks[0]) : (month ?? months[0]);
+		const allowed = weekly ? weeks : months;
+		if (!allowed.includes(chosen)) {
+			throw new CardError(
+				`effective_${weekly ? 'week' : 'month'} must be between ${allowed[0]} and ${allowed.at(-1)}.`
+			);
+		}
+		const from = weekly ? chosen : `${chosen}-01`;
 		const rows = await c.ctx.db
 			.select()
 			.from(budget)
@@ -744,13 +750,13 @@ const CARDS: Record<string, Build> = {
 			);
 		const current = rows.find(
 			(r) =>
-				r.categoryId === categoryId &&
+				r.categoryId === (category?.id ?? null) &&
 				r.effectiveFrom <= from &&
 				(r.effectiveTo === null || r.effectiveTo > from)
 		);
 		const amount = c.amount('amount') ?? null;
 		c.change('Amount', current ? c.money(current.amountMinor) : null, amount);
-		c.line('Category', name ?? 'All spending');
+		c.line('Category', category?.name ?? 'All spending');
 		c.line('Repeats', weekly ? 'Weekly' : 'Monthly');
 		c.line(
 			'Starting',
@@ -759,6 +765,41 @@ const CARDS: Record<string, Build> = {
 		// The one that does not apply to this cadence does nothing.
 		if (weekly && month) c.line('Ignored', 'The month given, because this budget is weekly');
 		if (!weekly && week) c.line('Ignored', 'The week given, because this budget is monthly');
+	},
+	remove_budget: async (c) => {
+		c.ownerOnly('change budgets');
+		const id = c.must('budget_id');
+		const rows = await c.ctx.db
+			.select()
+			.from(budget)
+			.where(eq(budget.workspaceId, c.ctx.authed.workspace.id));
+		const row = rows.find((r) => r.id === id);
+		if (!row) throw new CardError(NOT_FOUND);
+		const name = row.categoryId ? await c.name('category', row.categoryId) : null;
+		head(
+			c,
+			name ? `Remove the ${name} budget` : 'Remove the overall budget',
+			'Remove',
+			'analytics'
+		);
+		const weekly = row.period === 'week';
+		const from = row.effectiveFrom;
+		c.line('Amount', c.money(row.amountMinor));
+		c.line('Category', name ?? 'All spending');
+		c.line('Repeats', weekly ? 'Weekly' : 'Monthly');
+		c.line(
+			'Started or starts',
+			weekly ? `Week of ${c.day(from)}` : monthName(+from.slice(0, 4), +from.slice(5, 7))
+		);
+		const boundary = weekly
+			? schedulableBudgetWeeks(c.today, c.ctx.authed.workspace.weekStartDay)[0]
+			: `${schedulableBudgetMonths(c.today)[0]}-01`;
+		c.line(
+			'After this',
+			from > boundary
+				? 'The budget before it stays in force'
+				: 'Removed altogether, with nothing put in its place'
+		);
 	},
 
 	create_recurring: async (c) => {
@@ -896,19 +937,35 @@ const CARDS: Record<string, Build> = {
 		'Ask again',
 		(c) => c.line('Your message', c.str('note'))
 	),
-	delete_purchase: onPurchase((n) => `Remove ${n}`, 'Remove'),
+	delete_purchase: onPurchase(
+		(n) => `Remove ${n} for good`,
+		'Remove',
+		(c) => c.line('After this', 'Gone, with any refunds and its history. This can’t be undone.')
+	),
 	set_purchase_category: async (c) => {
 		const p = await c.purchase();
 		head(c, `Change the category of ${p.name}`, 'Change', 'purchases');
 		const ref = c.clearable('category_id');
-		c.change('Category', p.view.categoryName, ref ? await c.name('category', ref) : null);
+		const next = ref ? await c.resolve('category', ref) : null;
+		c.change('Category', p.view.categoryName, next?.name ?? null);
 		c.line('Amount', c.money(p.view.amountMinor, p.view.currency));
 		c.line('Asked by', p.view.requesterName);
+		if (p.view.state === 'approved' && (next?.id ?? null) !== p.view.categoryId) {
+			c.line('After this', 'May need approval again');
+		}
 	},
 	recategorize_purchases: async (c) => {
 		const ids = [...new Set((c.take('purchase_ids') as unknown[] | undefined)?.map(String))];
 		if (ids.length === 0) throw new CardError('purchase_ids is required.');
-		const names = await Promise.all(ids.map((id) => c.name('purchase', id)));
+		const loaded = [];
+		for (const id of ids) {
+			const [row] = UUID.test(id)
+				? await listPurchases(c.ctx.db, c.viewer, c.ctx.now, { ids: [id] })
+				: [];
+			if (!row) throw new CardError(NOT_FOUND);
+			loaded.push(row);
+		}
+		const names = loaded.map((r) => clean(r.itemName, 80));
 		const ref = c.clearable('category_id');
 		const count = names.length === 1 ? '1 purchase' : `${names.length} purchases`;
 		head(c, `Change the category of ${count}`, 'Change', 'purchases');
@@ -918,6 +975,8 @@ const CARDS: Record<string, Build> = {
 			'Purchases',
 			names.slice(0, NAMES_SHOWN).join(', ') + (more > 0 ? ` and ${more} more` : '')
 		);
+		const approved = loaded.filter((r) => r.state === 'approved').length;
+		if (approved) c.line('After this', `${approved} approved but unbought may need approval again`);
 	},
 	set_purchase_note: async (c) => {
 		const p = await c.purchase();
@@ -931,38 +990,88 @@ const CARDS: Record<string, Build> = {
 		c.change('From', p.view.merchantName, next.toLowerCase() === 'none' ? null : next);
 	},
 
-	delete_recurring: onRule('Delete', 'Delete'),
-	remove_budget: async (c) => {
-		const budgetName = await c.name('budget', c.must('budget_id'));
-		head(c, 'Remove a budget', 'Remove', 'analytics');
-		c.line('Budget', budgetName);
+	delete_recurring: async (c) => {
+		const row = await c.rule(c.must('rule_id'));
+		if (row.status !== 'ended') throw new CardError('End the rule before deleting it');
+		head(c, `Delete ${clean(row.itemName, 60)} for good`, 'Delete', 'recurring');
+		await ruleFacts(c, row);
+		c.line('After this', 'The rule is gone. Charges it already made stay.');
 	},
 	set_allowance: async (c) => {
-		const member = await c.resolve('member', c.must('member_id'));
-		head(c, `Set ${member.name}’s allowance`, 'Set allowance', 'buckets');
-		c.line('For', member.name);
-		c.line('Amount', c.amount('amount'));
-		const rec = schedule(c, { start: c.today, freq: 'monthly', interval: 1 });
-		c.line('Repeats', describeRecurrence(rec));
-		c.line('Starts', c.day(iso(rec.start)));
+		c.ownerOnly('set up an allowance');
+		const who = await c.resolve('member', c.must('member_id'));
+		const { db, authed } = c.ctx;
+		const members = await listMembers(db, authed.workspace.id);
+		const target = members.find((m) => m.member.id === who.id);
+		if (target?.member.status !== 'active') {
+			throw new CardError('Restore this member before setting up an allowance');
+		}
+		const approvers = members.filter(
+			(m) => m.member.status === 'active' && m.member.role === 'owner' && m.member.id !== who.id
+		);
+		if (approvers.length === 0) {
+			throw new CardError(
+				'Somebody else has to be able to approve. Make another member an owner first.'
+			);
+		}
+		head(c, `Set ${who.name}’s allowance`, 'Set allowance', 'buckets');
+		c.line('For', who.name);
+
+		// The same fields, through the same function, as the tool hands the page.
+		const freq = c.str('freq') ?? 'monthly';
+		const start = c.str('start_date') ?? iso(c.today);
+		c.day(start);
+		const interval = c.take('interval');
+		const monthDay = c.take('day_of_month');
+		const weekdays = c.take('weekdays');
+		const rec = recurrenceFromFields({
+			freq,
+			interval: Math.min(Math.max(Math.trunc(Number(interval ?? 1)), 1), 52),
+			monthDay: monthDay === undefined ? undefined : String(monthDay),
+			startDate: start,
+			weekDays: Array.isArray(weekdays)
+				? weekdays.map((d) => WEEKDAYS.indexOf(String(d)) + 1).filter(Boolean)
+				: []
+		});
+
+		const seal = { viewerId: authed.member.id, now: c.ctx.now };
+		const existing = (await listBuckets(db, authed.workspace.id, seal)).find(
+			(r) => r.bucket.memberId === who.id && r.bucket.isAllowance
+		)?.bucket;
+		const amount = c.amount('amount') ?? null;
+		c.change('Amount', existing ? c.money(existing.amountMinor, existing.currency) : null, amount);
+		c.change('Added', existing ? cadence(existing.rrule).text : null, describeRecurrence(rec));
+		c.line('Next top-up', c.instant(firstAccrualAt(formatRRule(rec), c.today, c.tz)!));
+		if (!existing) c.line('Bucket', `A new one that only ${who.name} can spend from`);
+		// The part that is easy to miss: this rewrites who they have to ask.
+		const owners = approvers.map((m) => m.user.displayName).join(' or ');
+		c.line(
+			'Approval rule',
+			`Replaced. Spending from the allowance needs no asking. Everything else needs ${owners} to approve.`
+		);
+		c.line('Their buckets', 'From now on they can only charge their own');
 	},
 
 	create_category: async (c) => {
+		c.ownerOnly('change categories');
 		const name = c.must('name');
 		head(c, `Add the category ${clean(name, 60)}`, 'Add', 'settings');
 		c.line('Name', name);
 		c.line('Icon', c.str('icon'));
 	},
 	rename_category: async (c) => {
+		c.ownerOnly('change categories');
 		const { name } = await c.resolve('category', c.must('category_id'));
 		head(c, `Rename the category ${name}`, 'Rename', 'settings');
 		c.change('Name', name, c.must('name'));
 		c.line('Icon', c.str('icon'));
 	},
 	delete_category: async (c) => {
+		c.ownerOnly('change categories');
 		const { name } = await c.resolve('category', c.must('category_id'));
 		head(c, `Remove the category ${name}`, 'Remove', 'settings');
 		c.line('Category', name);
+		c.line('Purchases filed under it', 'Keep it');
 	},
 	set_notification_setting: async (c) => {
 		head(c, 'Change your notifications', 'Save', 'settings');
