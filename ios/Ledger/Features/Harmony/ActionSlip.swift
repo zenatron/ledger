@@ -31,7 +31,7 @@ struct ActionSlip: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 if action.destructive, !isDone {
-                    Overline(text: "Takes something away", color: Palette.pending)
+                    Overline(text: "Check carefully", color: Palette.pending)
                 }
                 Text(action.title)
                     .font(Typeface.display(21, relativeTo: .title3))

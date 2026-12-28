@@ -114,11 +114,19 @@ export async function runAgent(
 	const sources: Source[] = [];
 	const cache = new Map<string, string>();
 	const prepared = new Set<string>();
+	/** Changes the model tried that never became a card. */
+	const refused = new Set<string>();
 	let calls = 0;
 
 	const finish = (text: string | null): AgentResult | null => {
 		const clean = text ? tidyAnswer(text) : null;
-		if (clean) return { answer: clean, actions, sources };
+		// A model told "no" still sometimes says "ready". This line is ours.
+		const note = refused.size
+			? actions.length
+				? '\n\nOnly what is shown below is ready to confirm.'
+				: '\n\nNothing has been prepared or changed.'
+			: '';
+		if (clean) return { answer: clean + note, actions, sources };
 		if (actions.length === 0) return null;
 		return {
 			answer: 'Here is what I prepared. Nothing changes until you confirm.',
@@ -202,6 +210,11 @@ export async function runAgent(
 		// One at a time: order matters for the cache, the limits and the cards.
 		for (const call of batch) {
 			const output = elapsed() < DEADLINE_MS ? await run(call) : 'Error: out of time. Answer now.';
+			const scope = deps.tools.find((t) => t.name === call.name)?.scope;
+			if (scope && scope !== 'read') {
+				if (output.startsWith('Error')) refused.add(call.name);
+				else refused.delete(call.name);
+			}
 			messages.push({
 				role: 'tool',
 				toolCallId: call.id,
@@ -335,7 +348,7 @@ const SOURCE_LABELS: Record<string, string> = {
 	budget_status: 'Budgets',
 	household_settlement: 'Who owes whom',
 	total_purchases: 'Purchase totals',
-	compare_periods: 'Comparison',
+	compare_periods: 'Two periods compared',
 	purchase_history: 'Past purchases',
 	find_unusual_charges: 'Unusual charges',
 	check_affordability: 'Whether it fits',

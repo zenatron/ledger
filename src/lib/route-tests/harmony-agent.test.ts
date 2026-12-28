@@ -221,6 +221,32 @@ describe('seals', () => {
 });
 
 describe('bad and endless replies', () => {
+	it('does not let a refused change be called ready', async () => {
+		const s = await seed();
+		const model = scripted([use(call('create_bucket')), say('I have that bucket ready.')]);
+		const out = await run(await s.contextFor(s.ws.ownerMemberId), model);
+		expect(out?.actions).toEqual([]);
+		expect(out?.answer).toContain('Nothing has been prepared or changed.');
+	});
+
+	it('says nothing of a refusal the model put right', async () => {
+		const s = await seed();
+		const id = await s.ws.addPurchase({
+			memberId: s.kid,
+			itemName: 'Lamp',
+			amountMinor: 4_000n,
+			state: 'pending_approval'
+		});
+		const model = scripted([
+			use(call('approve_purchase')),
+			use(call('approve_purchase', { purchase_id: id })),
+			say('Ready for you to confirm.')
+		]);
+		const out = await run(await s.contextFor(s.ws.ownerMemberId), model);
+		expect(out?.actions).toHaveLength(1);
+		expect(out?.answer).toBe('Ready for you to confirm.');
+	});
+
 	it('tells the model what was wrong so it can try again', async () => {
 		const s = await seed();
 		const model = scripted([

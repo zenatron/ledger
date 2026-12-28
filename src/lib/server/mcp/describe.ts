@@ -49,6 +49,28 @@ export interface CallCard {
 	target?: 'analytics' | 'buckets' | 'recurring' | 'income' | 'purchases' | 'settings';
 }
 
+/**
+ * Changes whose card already says everything: one tap is enough. An MCP client
+ * is told to ask before these because it has no card; a person looking at one
+ * needn't be asked twice. Anything not listed here or in `annotations` is.
+ */
+const PLAIN_CARDS = new Set([
+	'approve_purchase',
+	'deny_purchase',
+	'appeal_purchase',
+	'complete_purchase',
+	'edit_purchase',
+	'set_purchase_category',
+	'set_purchase_note',
+	'set_purchase_merchant',
+	'set_budget',
+	'update_bucket',
+	'restore_bucket',
+	'update_income',
+	'update_recurring',
+	'rename_category'
+]);
+
 /** A domain error, so callers surface its message like any other tool error. */
 export class CardError extends PurchaseStateError {}
 
@@ -1140,7 +1162,7 @@ export async function describeCall(
 	return {
 		title: clean(card.title, 120),
 		lines: card.lines,
-		destructive: annotationsFor(tool).destructiveHint,
+		destructive: annotationsFor(tool).destructiveHint && !PLAIN_CARDS.has(tool.name),
 		confirmLabel: card.confirm,
 		...(card.target ? { target: card.target } : {})
 	};

@@ -115,7 +115,7 @@ describe('cards say what will happen', () => {
 		expect(c).toMatchObject({
 			title: 'Approve Office chair',
 			confirmLabel: 'Approve',
-			destructive: true,
+			destructive: false,
 			target: 'purchases'
 		});
 		expect(value(c.lines, 'Amount')).toBe('$210.00');
