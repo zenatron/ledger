@@ -116,6 +116,10 @@ export async function runAgent(
 	const prepared = new Set<string>();
 	/** Changes the model tried that never became a card. */
 	const refused = new Set<string>();
+	/** Everything a figure in the answer may rightly come from. */
+	const known = [question, ...history.map((t) => t.text)];
+	let lookedUp = false;
+	let challenged = false;
 	let calls = 0;
 
 	const finish = (text: string | null): AgentResult | null => {
@@ -126,6 +130,15 @@ export async function runAgent(
 				? '\n\nOnly what is shown below is ready to confirm.'
 				: '\n\nNothing has been prepared or changed.'
 			: '';
+		if (clean) {
+			const invented = unknownFigures(clean, [...known, stableJson(actions)]);
+			// Made up from nothing: no answer is better than that one.
+			if (invented.length && !lookedUp && !actions.length) return null;
+			if (invented.length) {
+				const own = `\n\nHarmony worked out ${invented.slice(0, 3).join(', ')} itself, so check it before relying on it.`;
+				return { answer: clean + own + note, actions, sources };
+			}
+		}
 		if (clean) return { answer: clean + note, actions, sources };
 		if (actions.length === 0) return null;
 		return {
@@ -153,6 +166,7 @@ export async function runAgent(
 				const output = result.isError ? `Error: ${result.text}` : toolOutput(result);
 				cache.set(key, output);
 				if (!result.isError) {
+					lookedUp = true;
 					const label = sourceLabel(tool.name, checked.args);
 					if (!sources.some((s) => s.label === label)) sources.push({ tool: tool.name, label });
 				}
@@ -202,7 +216,19 @@ export async function runAgent(
 			left
 		);
 		if (!reply) break;
-		if (reply.toolCalls.length === 0) return finish(reply.text);
+		if (reply.toolCalls.length === 0) {
+			const invented = unknownFigures(reply.text ?? '', [...known, stableJson(actions)]);
+			if (!invented.length || challenged || round >= MAX_ROUNDS - 1) return finish(reply.text);
+			challenged = true;
+			messages.push(
+				{ role: 'assistant', content: reply.text ?? '' },
+				{
+					role: 'user',
+					content: `(A note from the app, not from the person, who has not seen that reply.) No tool gave you ${invented.slice(0, 3).join(', ')}. Look it up with a tool, then answer the question afresh using only figures a tool returned. Do not apologise or mention this note.`
+				}
+			);
+			continue;
+		}
 		if (round === MAX_ROUNDS) return finish(reply.text);
 
 		const batch = reply.toolCalls.slice(0, MAX_TOOL_CALLS);
@@ -215,6 +241,7 @@ export async function runAgent(
 				if (output.startsWith('Error')) refused.add(call.name);
 				else refused.delete(call.name);
 			}
+			known.push(output);
 			messages.push({
 				role: 'tool',
 				toolCallId: call.id,
@@ -266,6 +293,20 @@ function systemPrompt(ctx: ToolContext, canChange: boolean): string {
 		"- If the ledger can't know the answer, say so plainly.",
 		'- Reply in short, plain, friendly British English. No markdown, no tables, no ids.'
 	].join('\n');
+}
+
+const MONEY = /(?:[$€£¥₹]|\b[A-Z]{3})\s?\d[\d.,]*|\d[\d,]*\.\d{2}\b|\d[\d.,]*\s?[€£¥₹]/g;
+const NUMBER = /\d[\d.,]*/g;
+/** "1,200.00", "1200" and "$1,200" are one figure. */
+const digits = (n: string) => String(Number(n.replace(/[.,]+$/, '').replace(/,/g, '')));
+
+/** Amounts of money in `text` that appear nowhere in `from`. */
+export function unknownFigures(text: string, from: string[]): string[] {
+	const seen = new Set(from.flatMap((t) => t.match(NUMBER) ?? []).map(digits));
+	const out = (text.match(MONEY) ?? [])
+		.map((m) => m.trim().replace(/[.,]+$/, ''))
+		.filter((m) => !seen.has(digits(m.match(NUMBER)![0])));
+	return [...new Set(out)];
 }
 
 /** Models like to think aloud and to format; the app shows plain text. */

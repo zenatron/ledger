@@ -41,7 +41,8 @@ const assist = getLlmAssist({
 const now = new Date();
 const earlier = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12));
 const soon = (days: number) => new Date(now.getTime() + days * 86_400_000);
-const monthly = 'DTSTART:20250101;FREQ=MONTHLY';
+const monthlyOn = (d: Date) =>
+	`DTSTART=2025-01-01;FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=${d.getUTCDate()}`;
 
 const h = await makeTestDb();
 const ws = await seedWorkspace(h.db, { timezone: 'UTC' });
@@ -78,20 +79,20 @@ await ws.addPurchase({
 	sealedFromMemberIds: [sam],
 	sealedUntil: soon(60)
 });
-await ws.addIncome({ amountMinor: 500_000n, receivedAt: earlier, rrule: monthly });
+await ws.addIncome({ amountMinor: 500_000n, receivedAt: earlier, rrule: monthlyOn(earlier) });
 await ws.addRecurring({
 	itemName: 'Rent',
 	amountMinor: 150_000n,
-	rrule: monthly,
+	rrule: monthlyOn(soon(3)),
 	nextOccurrenceAt: soon(3)
 });
 await ws.addRecurring({
 	itemName: 'Netflix',
 	amountMinor: 1_599n,
-	rrule: monthly,
+	rrule: monthlyOn(soon(9)),
 	nextOccurrenceAt: soon(9)
 });
-await ws.addBucket({ name: 'Holiday', amountMinor: 20_000n, rrule: monthly });
+await ws.addBucket({ name: 'Holiday', amountMinor: 20_000n, rrule: monthlyOn(earlier) });
 await setBudget(h.db, uuidv7, {
 	workspaceId: ws.workspaceId,
 	categoryId: groceries,

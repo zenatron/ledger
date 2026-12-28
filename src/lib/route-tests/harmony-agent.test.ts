@@ -221,6 +221,31 @@ describe('seals', () => {
 });
 
 describe('bad and endless replies', () => {
+	it('never passes on a figure nobody looked up', async () => {
+		const s = await seed();
+		const ctx = await s.contextFor(s.ws.ownerMemberId);
+		const stubborn = scripted([say('Last month it was $142.30.'), say('It was $142.30.')]);
+		expect(await run(ctx, stubborn)).toBeNull();
+		expect(stubborn.rounds).toHaveLength(2);
+
+		await s.ws.addPurchase({ itemName: 'Tea', amountMinor: 1_234n });
+		const corrected = scripted([
+			say('It was $142.30.'),
+			use(call('search_purchases', { query: 'tea' })),
+			say('Tea was $12.34.')
+		]);
+		expect((await run(ctx, corrected))?.answer).toBe('Tea was $12.34.');
+	});
+
+	it('says which figure the model worked out for itself', async () => {
+		const s = await seed();
+		await s.ws.addPurchase({ itemName: 'Tea', amountMinor: 1_200n });
+		const sum = say('Tea is $12.00, so $144 a year.');
+		const model = scripted([use(call('search_purchases', { query: 'tea' })), sum, sum]);
+		const out = await run(await s.contextFor(s.ws.ownerMemberId), model);
+		expect(out?.answer).toContain('Harmony worked out $144 itself');
+	});
+
 	it('does not let a refused change be called ready', async () => {
 		const s = await seed();
 		const model = scripted([use(call('create_bucket')), say('I have that bucket ready.')]);
