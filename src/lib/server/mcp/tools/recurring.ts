@@ -117,7 +117,7 @@ export const recurringTools: McpTool[] = [
 	{
 		name: 'list_recurring',
 		description:
-			'List subscriptions and regular bills (recurring rules), with cadence, next charge date, amount, what each costs per month and year, price changes in past charges, and charges waiting for you to confirm the real amount (confirm with complete_purchase). The text ends with the monthly and yearly total. Set include_ended=true to also list ended rules.',
+			'List subscriptions and regular bills (recurring rules), with cadence, next charge date, amount, what each costs per month and year, price changes in past charges, and charges waiting for you to confirm the real amount (confirm with complete_purchase). The text ends with the monthly and yearly total. Set include_ended=true to also list ended rules. For the dates coming up, use upcoming.',
 		scope: 'read',
 		inputSchema: schema({
 			include_ended: s.bool('Also list ended rules, such as a cancelled subscription.')
@@ -139,10 +139,14 @@ export const recurringTools: McpTool[] = [
 			const data = rows.map((r) => {
 				let cadence: string;
 				let yearly: bigint | null = null;
+				let monthly: bigint | null = null;
 				try {
 					const rec = parseRRule(r.rrule);
 					cadence = describeRecurrence(rec);
-					yearly = BigInt(Math.round(annualMinor(r.amountMinor, rec)));
+					const annual = annualMinor(r.amountMinor, rec);
+					yearly = BigInt(Math.round(annual));
+					// Rounded once from the exact figure, as the Plan page does.
+					monthly = BigInt(Math.round(annual / 12));
 				} catch {
 					cadence = r.rrule;
 				}
@@ -171,7 +175,7 @@ export const recurringTools: McpTool[] = [
 					auto_complete: r.autoComplete,
 					mine,
 					category_id: r.categoryId,
-					monthly_cost: yearly === null ? null : fmt((yearly + 6n) / 12n, ctx),
+					monthly_cost: monthly === null ? null : fmt(monthly, ctx),
 					yearly_cost: yearly === null ? null : fmt(yearly, ctx),
 					last_charged: last
 						? { date: day(ctx, last.at), amount: fmt(last.amountMinor, ctx) }

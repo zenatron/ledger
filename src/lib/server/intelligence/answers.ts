@@ -27,7 +27,7 @@ import {
 import { bucketFlowsInPeriod, listBuckets } from '$lib/repo/buckets';
 import { safeToSpend } from '$lib/repo/forecast';
 import { incomeInPeriod, memberIncomeBreakdown } from '$lib/repo/income';
-import { listLedger } from '$lib/repo/ledger';
+import { purchaseFacts } from '$lib/repo/purchase-facts';
 import { listPurchases } from '$lib/repo/purchases';
 import { listMembers } from '$lib/repo/workspaces';
 import type { ToolContext } from '$lib/server/mcp/tools';
@@ -38,14 +38,15 @@ export interface LedgerAnswer {
 	unmatched?: boolean;
 }
 
-const DAY_MS = 86_400_000;
-
 function timeToPeriod(tp: TimePeriod, now: Date, tz: string, weekStartDay: number): Period {
 	if (tp.type === 'week') {
 		// Stepped from today so "this week" is the week containing it, on the
 		// workspace's own week-start convention — the same one the analytics
 		// screens page by.
-		const base = calDateInZone(new Date(now.getTime() + (tp.weekOffset ?? 0) * 7 * DAY_MS), tz);
+		// By calendar days: a clock change must not move the answer a week.
+		const t = calDateInZone(now, tz);
+		const then = new Date(Date.UTC(t.y, t.m - 1, t.d + (tp.weekOffset ?? 0) * 7));
+		const base = { y: then.getUTCFullYear(), m: then.getUTCMonth() + 1, d: then.getUTCDate() };
 		return weekPeriod(base, weekStartDay);
 	}
 	const date = tp.month ? { y: tp.year, m: tp.month, d: 1 } : { y: tp.year, m: 7, d: 1 };
@@ -100,9 +101,16 @@ export async function ledgerAnswer(
 
 			if (parsed.category) {
 				const needle = parsed.category.toLowerCase();
-				const matched = categories.filter((c) => c.name.toLowerCase().includes(needle));
+				// "car" is the Car category, not Childcare as well.
+				const exact = categories.filter((c) => c.name.toLowerCase() === needle);
+				const matched = exact.length
+					? exact
+					: categories.filter((c) => ` ${c.name.toLowerCase()}`.includes(` ${needle}`));
 				if (matched.length === 0) {
-					return missed(`No spending found for "${parsed.category}" ${phrase}`);
+					// It may be a shop or an item, so don't say nothing was spent on it.
+					return missed(
+						`No spending is filed under a category like "${parsed.category}" ${phrase}`
+					);
 				}
 				const sum = matched.reduce((s, c) => s + c.totalMinor, 0n);
 				return say(`${fmt(sum)} spent on ${matched.map((c) => c.name).join(', ')} ${phrase}`, {
@@ -213,16 +221,16 @@ export async function ledgerAnswer(
 
 		case 'biggest_purchases': {
 			const bounds = periodBoundsUtc(period(parsed.period), ws.timezone);
-			const { entries } = await listLedger(db, view, now, {
+			// Every one of the period's, not a page of the newest.
+			const rows = await purchaseFacts(db, view, now, {
 				basis: 'spend',
 				from: bounds.from,
-				to: bounds.to,
-				limit: 1000
+				to: bounds.to
 			});
-			const top = entries
-				.flatMap((e) => (e.kind === 'purchase' && e.amountMinor > 0n ? [e] : []))
+			const top = rows
+				.filter((r) => r.amountMinor > 0n)
 				.sort((a, b) => (b.amountMinor > a.amountMinor ? 1 : -1))
-				.slice(0, Number(/\btop (\d)\b/i.exec(raw)?.[1]) || 3);
+				.slice(0, Number(/\btop (\d+)\b/i.exec(raw)?.[1]) || 3);
 			const phrase = periodPhrase(parsed.period);
 			if (top.length === 0) return say(`Nothing bought ${phrase}.`, { target: 'purchases' });
 			const list = top.map((p) => `${p.itemName} ${fmt(p.amountMinor)}`);
@@ -233,6 +241,7 @@ export async function ledgerAnswer(
 		}
 
 		case 'settlement': {
+			if (!ws.settleUpEnabled) return say('Settle up is turned off for this workspace.');
 			const p = period(parsed.period);
 			const [members, paid, income] = await Promise.all([
 				listMembers(db, ws.id),

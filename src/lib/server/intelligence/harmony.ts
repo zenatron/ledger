@@ -20,7 +20,7 @@ import {
 } from '$lib/domain/analytics/period';
 import { systemClock } from '$lib/infra/time/system-clock';
 import { parse, type ParsedIntent } from '$lib/intelligence/parser';
-import { understoodWhole } from '$lib/intelligence/coverage';
+import { answersAnotherQuestion, understoodWhole } from '$lib/intelligence/coverage';
 import {
 	answerAsk,
 	askOutcomeToWire,
@@ -227,7 +227,11 @@ export async function ask(
 	// "This month" and friends resolve on the workspace's wall clock, not the
 	// server's — otherwise a UTC server mis-answers a UTC+13 workspace for the
 	// first 13 hours after a month turns.
-	const parsed = parse(query, now, ws.timezone);
+	const read = parse(query, now, ws.timezone);
+	// Better to say nothing than to answer a different question.
+	const parsed: ParsedIntent = answersAnotherQuestion(query, read)
+		? { intent: 'unknown', raw: query }
+		: read;
 	const assist = harmony.assistFor(ws);
 
 	// What the grammar would propose, if it read this as a command.
