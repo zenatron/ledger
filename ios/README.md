@@ -182,14 +182,20 @@ where it stopped. To add a service, add a line to `scripts/brands.txt`. Without
 the artwork the app falls back to the glyphs `scripts/gen-brands.ts` bundles from
 Simple Icons (CC0), then to the category's emoji.
 
-The pails, Harmony (a magpie) and the desk objects are rendered in Blender by
-`scripts/render/`, all in one studio (`studio.py`: the same metal, walnut, gold and
-light), and kept in `Resources/Objects.xcassets`. To change one, or after adding a
-colour to the picker (every picture takes about three minutes on a recent Mac):
+Everything with weight in the app is rendered in Blender by `scripts/render/`, all in
+one studio (`studio.py`: the same metal, walnut, gold and light), and kept in
+`Resources/Objects.xcassets` (the widget's own coins are in `LedgerWidget/Widget.xcassets`).
+Each set has its script: pails, coin stacks, Harmony (a magpie), the desk objects, and
+one apiece for the Ledger, Activity, Plan, Settings and Reconcile screens. Paper, the
+till's drums and the stamps' ink are drawn in SwiftUI, so they stay sharp at any size.
+
+An object has to say something true: a pail's level, a stack's height, the tilt of the
+scale, the sand in the hourglass. One that only decorates doesn't go in. To change one,
+or after adding a colour to the picker (naming a set is much quicker than all of them):
 
 ```bash
 uv venv --python 3.13 /tmp/render && uv pip install --python /tmp/render/bin/python bpy
-ios/scripts/render/all.sh /tmp/render/bin/python            # or just: ... pails, harmony, objects, stacks
+ios/scripts/render/all.sh /tmp/render/bin/python            # or just: ... pails (see all.sh for the sets)
 ```
 
 Plan, the calendar and Income are served by the web pages' own loads and form
