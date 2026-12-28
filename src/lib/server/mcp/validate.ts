@@ -90,7 +90,11 @@ function checkObject(
 		if (!required.has(key)) {
 			if (raw === null && !types.includes('null')) continue;
 			const constrained =
-				prop.enum || prop.format || prop.pattern || (types.length && !types.includes('string'));
+				prop.enum ||
+				prop.format ||
+				prop.pattern ||
+				prop.minLength ||
+				(types.length && !types.includes('string'));
 			if (raw === '' && constrained) continue;
 		}
 		out.push([key, checkValue(prop, raw, key, at, notes)]);

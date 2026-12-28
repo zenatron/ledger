@@ -93,6 +93,9 @@ describe('validateArgs', () => {
 			ok: true,
 			args: { item: 'tea' }
 		});
+		expect(
+			validateArgs(schema({ merchant: { type: 'string', minLength: 1 } }), { merchant: '' })
+		).toEqual({ ok: true, args: {} });
 		// An empty plain string survives: it clears a note.
 		expect(args({ amount: '' })).toMatchObject({ args: { amount: '' } });
 	});
