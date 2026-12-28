@@ -223,7 +223,25 @@ struct AmountEntry<Field: View>: View {
     var body: some View {
         // The longer the figure, the smaller it's written, so it stays on the page.
         let size: CGFloat = amount.count <= 7 ? 56 : amount.count <= 9 ? 42 : 30
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        // Set once at full size and scaled: a field being typed in ignores a new
+        // font until the keyboard leaves, and cuts off the front of the figure.
+        line(size).hidden().accessibilityHidden(true)
+            .overlay {
+                line(56, field: true)
+                    .fixedSize()
+                    .scaleEffect(size / 56)
+            }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onChange(of: amount) { _, v in
+            let clean = NewPurchaseSheet.sanitize(v)
+            if clean != v { amount = clean }
+        }
+    }
+
+    private func line(_ size: CGFloat, field live: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: size / 14) {
             Text(prefix + symbol)
                 .font(Typeface.display(size * 0.6))
                 .foregroundStyle(color == Palette.ink ? Palette.ink3 : color)
@@ -238,21 +256,16 @@ struct AmountEntry<Field: View>: View {
                 .hidden()
                 .accessibilityHidden(true)
                 .overlay(alignment: .leading) {
-                    field
-                        .font(Typeface.display(size))
-                        .monospacedDigit()
-                        .foregroundStyle(color)
-                        .keyboardType(.decimalPad)
-                        .accessibilityLabel("Amount")
-                        .padding(.trailing, -12)
+                    if live {
+                        field
+                            .font(Typeface.display(size))
+                            .monospacedDigit()
+                            .foregroundStyle(color)
+                            .keyboardType(.decimalPad)
+                            .accessibilityLabel("Amount")
+                            .padding(.trailing, -12)
+                    }
                 }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .onChange(of: amount) { _, v in
-            let clean = NewPurchaseSheet.sanitize(v)
-            if clean != v { amount = clean }
         }
     }
 }
