@@ -225,12 +225,15 @@ provider.
 
 ### Connect an assistant
 
-Bearer tokens with read, log and approve scopes, and an MCP server so Claude,
-ChatGPT or your editor can query the workspace in plain language.
+Bearer tokens with read, log and approve scopes, and an MCP server so Claude
+or your editor can look things up in plain language, record spending and, if you
+allow it, approve requests.
 
 A token acts as the member it belongs to, so approval policies still apply,
 gift-mode seals still hide purchases from it, and a member limited to their own
 buckets stays limited over the API. Coordinates have no write path at all.
+
+[How to connect, and what to watch for](docs/mcp.md).
 
 </td>
 </tr>
