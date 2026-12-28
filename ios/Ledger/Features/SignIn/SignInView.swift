@@ -5,6 +5,7 @@ import SwiftUI
 struct SignInView: View {
     @Environment(Session.self) private var session
     @Environment(\.webAuthenticationSession) private var webAuth
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var server = ""
     @State private var busy = false
     @State private var errorText: String?
@@ -13,21 +14,24 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HarmonyBird()
-                    .frame(height: 190)
+                SignInScene(busy: busy)
+                    // Steps back while typing, so what's under the field stays in view.
+                    .frame(height: fieldFocused ? 130 : typeSize.isAccessibilitySize ? 190 : 300)
+                    .animation(.easeOut(duration: 0.25), value: fieldFocused)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 28)
+                    .padding(.top, 8)
                 Text("Ledger")
                     .font(Typeface.display(64))
                     .foregroundStyle(Palette.ink)
-                    .padding(.top, 4)
+                    .padding(.top, -6)
+                    .accessibilityAddTraits(.isHeader)
                 Text("Your household's money, kept on your own server.")
                     .font(Typeface.body(18))
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 8)
 
                 Overline(text: "Your server")
-                    .padding(.top, 32)
+                    .padding(.top, 28)
                     .padding(.bottom, 8)
                 TextField("ledger.example.com", text: $server)
                     .font(Typeface.body(18))
@@ -142,5 +146,28 @@ struct SignInView: View {
         } catch {
             throw APIError.rejected("Couldn't reach \(base.host() ?? "that server"). Check the address.")
         }
+    }
+}
+
+/// Harmony on the closed account book, with the coins and the pencil. She
+/// blinks, and picks up a coin while she's letting you in.
+private struct SignInScene: View {
+    let busy: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var blink = false
+
+    var body: some View {
+        Image(busy ? "desk-signin-found" : blink ? "desk-signin-blink" : "desk-signin")
+            .resizable()
+            .scaledToFit()
+            .accessibilityHidden(true)
+            .task {
+                while !still, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(Double.random(in: 2.5...6)))
+                    blink = true
+                    try? await Task.sleep(for: .milliseconds(130))
+                    blink = false
+                }
+            }
     }
 }

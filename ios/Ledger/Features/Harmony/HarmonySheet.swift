@@ -30,6 +30,7 @@ struct HarmonySheet: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var turns: [Turn] = []
     @State private var asking = false
@@ -65,14 +66,15 @@ struct HarmonySheet: View {
                     .padding(20)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: turns.count) { _, _ in
+                // To the question, then to its answer, then to what confirming did.
+                .onChange(of: [turns.count, turns.count { $0.reply != nil || $0.failed != nil }, turns.count { $0.done != nil }]) {
                     if let last = turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     // Once you're talking, Harmony stands on the edge of the ask bar.
-                    if !turns.isEmpty {
+                    if !turns.isEmpty, !typeSize.isAccessibilitySize, !focused {
                         HarmonyBird(mood: mood)
                             .frame(width: 92, height: 92)
                             .padding(.leading, 12)
@@ -83,6 +85,7 @@ struct HarmonySheet: View {
                     askBar
                 }
                 .animation(.snappy(duration: 0.3), value: turns.isEmpty)
+                .animation(.easeOut(duration: 0.2), value: focused)
             }
             .paperBackground()
             .navigationTitle("Harmony")
@@ -94,39 +97,45 @@ struct HarmonySheet: View {
     }
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let big = typeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 14) {
             HarmonyBird(mood: mood)
-                .frame(width: 190, height: 190)
+                .frame(width: big ? 150 : 210, height: big ? 150 : 210)
                 .frame(maxWidth: .infinity)
                 .padding(.top, -24)
                 .padding(.bottom, -14)
             Text("Ask about your money")
-                .font(Typeface.display(24))
+                .font(Typeface.display(24, relativeTo: .title2))
                 .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
             Text("Spending by month, week or category, what's safe to spend, your net position. It can set up a bucket, add income or set a budget too, and you confirm before anything changes.")
                 .font(Typeface.body(15))
                 .foregroundStyle(Palette.ink2)
-            FlowRow(spacing: 8, lineSpacing: 8) {
-                ForEach(Self.suggestions, id: \.self) { s in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: big ? 1 : 2), spacing: 14) {
+                ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { i, s in
                     Button { Task { await ask(s) } } label: {
                         Text(s)
-                            .font(Typeface.body(14))
+                            .font(Typeface.body(15, .medium))
                             .foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(Palette.surface))
-                            .overlay(Capsule().strokeBorder(Palette.hairline))
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 20)
+                            .padding(.bottom, 14)
+                            .frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity, alignment: .topLeading)
+                            .background(Note())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RowPressStyle())
+                    .rotationEffect(.degrees([-1.6, 1.2, 0.9, -1.1][i % 4]))
                 }
             }
+            .padding(.top, 8)
         }
     }
 
     @ViewBuilder
     private func turnView(_ turn: Binding<Turn>) -> some View {
         let t = turn.wrappedValue
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Spacer(minLength: 48)
                 Text(t.question)
@@ -134,7 +143,8 @@ struct HarmonySheet: View {
                     .foregroundStyle(Palette.paper)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.ink))
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.ink))
+                    .rotationEffect(.degrees(0.8))
             }
             if let r = t.reply {
                 replyCard(r, turn: turn)
@@ -149,8 +159,11 @@ struct HarmonySheet: View {
         }
     }
 
+    /// The answer on a torn-off slip. A change she proposes waits under the
+    /// perforation until you confirm it.
     private func replyCard(_ r: HarmonyReply, turn: Binding<Turn>) -> some View {
         let t = turn.wrappedValue
+        let proposes = t.done == nil && r.propose != nil && r.propose?.intent != "navigate"
         return VStack(alignment: .leading, spacing: 12) {
             Text(r.answer)
                 .font(Typeface.body(17))
@@ -159,24 +172,45 @@ struct HarmonySheet: View {
             if let detail = r.detail, !detail.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(detail.enumerated()), id: \.offset) { i, d in
-                        if i > 0 { Rule() }
-                        HStack {
-                            Text(d.label).font(Typeface.body(15)).foregroundStyle(Palette.ink2)
-                            Spacer()
-                            Text(Format.money(Int(d.amountMinor) ?? 0, me.workspace.currency))
-                                .font(Typeface.body(15, .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(Palette.ink)
+                        SlipRule()
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(d.label).font(Typeface.body(15)).foregroundStyle(Palette.ink2).lineLimit(1)
+                                Spacer()
+                                figure(d.amountMinor)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.label).font(Typeface.body(15)).foregroundStyle(Palette.ink2)
+                                figure(d.amountMinor)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
                     }
                 }
             }
+            if proposes {
+                SlipRule()
+                Text("Nothing changes until you confirm.")
+                    .font(Typeface.body(13))
+                    .foregroundStyle(Palette.ink3)
+            }
             if let done = t.done {
-                Label(done, systemImage: "checkmark.circle.fill")
-                    .font(Typeface.body(15))
-                    .foregroundStyle(Palette.approve)
-                } else if let p = r.propose {
+                SlipRule()
+                HStack(spacing: 12) {
+                    Text("DONE")
+                        .font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 18))
+                        .tracking(2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.approve, lineWidth: 3))
+                        .rotationEffect(.degrees(-7))
+                        .accessibilityHidden(true)
+                    Text(done).font(Typeface.body(15))
+                }
+                .foregroundStyle(Palette.approve)
+                .transition(.opacity)
+            } else if let p = r.propose {
                 proposalActions(p, turn: turn)
             } else if let describe = r.describe {
                 Button {
@@ -188,10 +222,17 @@ struct HarmonySheet: View {
                     .font(Typeface.body(15, .semibold))
             }
         }
-        .padding(16)
+        .padding(18)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.hairline))
+        .background(SlipShape().fill(Palette.surface).shadow(color: .black.opacity(0.13), radius: 10, y: 5))
+    }
+
+    private func figure(_ minor: String) -> some View {
+        Text(Format.money(Int(minor) ?? 0, me.workspace.currency))
+            .font(Typeface.body(16, .semibold))
+            .monospacedDigit()
+            .foregroundStyle(Palette.ink)
     }
 
     @ViewBuilder
@@ -283,6 +324,7 @@ struct HarmonySheet: View {
 
     private func execute(_ p: HarmonyProposal, turn: Binding<Turn>) async {
         guard let api = session.api else { return }
+        focused = false
         turn.wrappedValue.acting = true
         defer { turn.wrappedValue.acting = false }
         do {
@@ -295,6 +337,21 @@ struct HarmonySheet: View {
             session.handle(error)
             turn.wrappedValue.failed = error.localizedDescription
         }
+    }
+}
+
+/// A small square-cut note held down by a strip of tape.
+private struct Note: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(Palette.surface)
+            .shadow(color: .black.opacity(0.14), radius: 6, y: 4)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Palette.pending.opacity(0.22))
+                    .frame(width: 44, height: 13)
+                    .offset(y: -5)
+            }
     }
 }
 

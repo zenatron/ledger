@@ -14,4 +14,6 @@ for f in "$1"/*.png; do
 	*) add "$f" ../../Ledger/Resources/Objects.xcassets "desk-$n" ;;
 	esac
 done
+# A sealed envelope is the widget's "behind Face ID".
+cp -R ../../Ledger/Resources/Objects.xcassets/envelope-sealed.imageset ../../LedgerWidget/Widget.xcassets/
 [ -d ../../LedgerWidget/Widget.xcassets ] && echo '{"info":{"author":"xcode","version":1}}' > ../../LedgerWidget/Widget.xcassets/Contents.json
