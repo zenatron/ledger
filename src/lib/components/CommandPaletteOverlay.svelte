@@ -1,22 +1,26 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { formatMinor } from '$lib/money-format';
 	import { EXAMPLE_PROMPTS, understand } from '$lib/intelligence/parser';
 	import { Sparkles, X } from '@lucide/svelte';
 	import { dismiss } from '$lib/actions/dismiss';
 	import { modal } from '$lib/actions/modal';
+	import HarmonyAction from '$lib/components/HarmonyAction.svelte';
 	import {
 		paletteQuery,
-		paletteLoading,
-		paletteResponse,
+		paletteTurns,
 		paletteInputEl,
+		isAsking,
 		close,
 		submit,
+		startOver,
+		cancelAsk,
 		pickExample,
 		fillExample,
 		handleKeydown,
-		executeProposal,
-		type Proposal
+		type Proposal,
+		type Turn
 	} from '$lib/command-palette-state.svelte';
 
 	let { currency = 'USD', assistEnabled = false }: { currency?: string; assistEnabled?: boolean } =
@@ -26,15 +30,22 @@
 	// network and no debounce — that's the whole point of showing it live.
 	const reading = $derived(understand(paletteQuery.value));
 
+	const turns = $derived(paletteTurns.value);
+	const asking = $derived(isAsking());
+	const talking = $derived(turns.length > 0);
+
 	// When a model is configured, Harmony can answer free text the parser doesn't
 	// recognize — so any non-trivial query is submittable, not just grammar the
 	// deterministic parser owns. Without a model we keep the old gate: unrecognized
 	// input stays a dead end.
 	// Only 'unknown' input is handed to the model. 'incomplete' (a command missing
 	// its amount, say) keeps the deterministic completion hints — those guide the
-	// user better than a round-trip would.
+	// user better than a round-trip would. Mid-conversation is the exception: "make
+	// it 500" only makes sense to whatever heard the question before it.
 	const canAsk = $derived(
-		assistEnabled && reading.intent === 'unknown' && paletteQuery.value.trim().length >= 3
+		assistEnabled &&
+			(reading.intent === 'unknown' || (talking && !reading.ready)) &&
+			paletteQuery.value.trim().length >= (talking ? 2 : 3)
 	);
 
 	/*
@@ -52,8 +63,7 @@
 	 * They are independent: a query can be both answerable by the model *and*
 	 * worth showing examples next to, because the parser still doesn't recognise it.
 	 */
-	const canSubmit = $derived(reading.ready || canAsk);
-	const showSuggestions = $derived(!reading.ready);
+	const canSubmit = $derived(!asking && (reading.ready || canAsk));
 
 	// An 'unknown' reading has no deterministic label. When a model is standing by
 	// to take it, say so — silence reads as "this box is ignoring me".
@@ -62,14 +72,18 @@
 	// Completing a half-typed command, versus offering cold-start examples.
 	const completing = $derived(reading.suggestions.length > 0 && paletteQuery.value.length > 0);
 	const prompts = $derived(completing ? reading.suggestions : EXAMPLE_PROMPTS);
+	// Once a conversation is going, only completions are worth the room.
+	const showSuggestions = $derived(!reading.ready && (!talking || (completing && !asking)));
 
 	// A reply that answered nothing — the deterministic fallback, or a failed
 	// round trip. Without the examples underneath it, it's a dead end.
-	const answerWasDeadEnd = $derived(
-		!!paletteResponse.value &&
-			!paletteResponse.value.propose &&
-			(paletteResponse.value.intent === 'unknown' || paletteResponse.value.intent === 'error')
-	);
+	function deadEnd(turn: Turn) {
+		return (
+			!!turn.reply &&
+			turn.cards.length === 0 &&
+			(turn.reply.intent === 'unknown' || turn.reply.intent === 'error')
+		);
+	}
 
 	function proposalSummary(p: Proposal): string {
 		if (p.intent === 'create_bucket') {
@@ -90,6 +104,52 @@
 		if (p.intent === 'set_budget') return 'Set budget';
 		return 'Open';
 	}
+
+	function focusInput() {
+		paletteInputEl.value?.focus();
+	}
+
+	function retry(question: string) {
+		paletteQuery.value = question;
+		void submit();
+		focusInput();
+	}
+
+	// A slow answer says so after a while, so silence doesn't read as a hang.
+	let slow = $state(false);
+	$effect(() => {
+		if (!asking) return;
+		const timer = setTimeout(() => (slow = true), 8000);
+		return () => {
+			clearTimeout(timer);
+			slow = false;
+		};
+	});
+
+	// Bring the newest question to the top of the scroll area, when asked and again
+	// when answered, so a long answer is read from its first line.
+	let scroller = $state<HTMLDivElement | null>(null);
+	const latest = $derived(turns.at(-1));
+	$effect(() => {
+		void latest?.id;
+		void latest?.reply;
+		void tick().then(() => {
+			const el = scroller?.querySelector<HTMLElement>('[data-turn]:last-of-type');
+			if (el && scroller) scroller.scrollTop = el.offsetTop;
+		});
+	});
+
+	// The on-screen keyboard shrinks the visual viewport and nothing else, so the
+	// conversation's height follows that rather than the window.
+	let viewport = $state(0);
+	$effect(() => {
+		const vv = window.visualViewport;
+		const measure = () => (viewport = vv?.height ?? window.innerHeight);
+		measure();
+		const target = vv ?? window;
+		target.addEventListener('resize', measure);
+		return () => target.removeEventListener('resize', measure);
+	});
 </script>
 
 <div class="fixed inset-0 z-50" style="background: var(--scrim)" use:dismiss={close}></div>
@@ -104,7 +164,8 @@
 	also claim focus would have the two racing for the caret.
 -->
 <div
-	class="fixed inset-x-4 top-[16vh] z-50 mx-auto max-w-lg"
+	class="panel fixed inset-x-4 z-50 mx-auto max-w-lg"
+	style="--vvh: {viewport ? `${viewport}px` : '100dvh'}"
 	role="dialog"
 	aria-modal="true"
 	aria-label="Ask Harmony"
@@ -113,7 +174,7 @@
 	onkeydown={handleKeydown}
 >
 	<div
-		class="card-lg overflow-hidden"
+		class="card-lg sheet flex flex-col overflow-hidden"
 		style="box-shadow: var(--shadow-float); background: var(--surface)"
 	>
 		<!--
@@ -124,7 +185,7 @@
 			<div class="flex items-center gap-3 px-4 pt-4 pb-3.5">
 				<span
 					class="harmony-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-					class:thinking={paletteLoading.value}
+					class:thinking={asking}
 				>
 					<Sparkles class="h-[18px] w-[18px]" style="color: var(--ws-accent)" />
 				</span>
@@ -132,9 +193,9 @@
 					bind:this={paletteInputEl.value}
 					bind:value={paletteQuery.value}
 					onkeydown={(e) => {
-						if (e.key === 'Enter' && canSubmit) submit();
+						if (e.key === 'Enter' && !e.isComposing && canSubmit) submit();
 					}}
-					placeholder="Ask Harmony..."
+					placeholder={talking ? 'Ask a follow-up...' : 'Ask Harmony...'}
 					autocomplete="off"
 					autocapitalize="off"
 					spellcheck="false"
@@ -144,15 +205,15 @@
 				/>
 				{#if paletteQuery.value}
 					<button
-						onclick={submit}
-						disabled={paletteLoading.value || !canSubmit}
+						onclick={() => {
+							void submit();
+							focusInput();
+						}}
+						disabled={!canSubmit}
 						class="press shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-opacity"
-						style="background: var(--ws-accent); color: white; opacity: {canSubmit &&
-						!paletteLoading.value
-							? '1'
-							: '0.35'}"
+						style="background: var(--ws-accent); color: white; opacity: {canSubmit ? '1' : '0.35'}"
 					>
-						{paletteLoading.value ? '…' : 'Go'}
+						Go
 					</button>
 				{/if}
 				<button
@@ -166,7 +227,7 @@
 			</div>
 
 			<!-- Live reading of the query: what we think it means, before you commit. -->
-			{#if !paletteResponse.value && readingLabel}
+			{#if readingLabel}
 				<div
 					class="flex flex-wrap items-center gap-1.5 px-4 pb-3.5"
 					transition:fly={{ y: -4, duration: 140 }}
@@ -215,78 +276,11 @@
 			</div>
 		{/snippet}
 
-		<div class="max-h-[50vh] overflow-y-auto">
-			{#if paletteResponse.value}
-				<div class="p-4">
-					{#if paletteResponse.value.propose}
-						<p
-							class="text-[13px] font-medium tracking-[0.06em] uppercase"
-							style="color: var(--ink-3)"
-						>
-							Ready to confirm
-						</p>
-						<p class="mt-1 text-[16px] leading-relaxed" style="color: var(--ink)">
-							{proposalSummary(paletteResponse.value.propose)}
-						</p>
-						<p class="mt-1 text-[13px] leading-relaxed" style="color: var(--ink-3)">
-							{paletteResponse.value.answer}
-						</p>
-						<div class="mt-3 flex items-center gap-2">
-							<button
-								onclick={() =>
-									paletteResponse.value?.propose && executeProposal(paletteResponse.value.propose)}
-								disabled={paletteLoading.value}
-								class="btn btn-accent px-4 py-2 text-[14px]"
-							>
-								{paletteLoading.value ? '…' : proposalButton(paletteResponse.value.propose)}
-							</button>
-							<button
-								onclick={() => {
-									paletteQuery.value = '';
-									paletteResponse.value = null;
-									paletteInputEl.value?.focus();
-								}}
-								class="btn btn-ghost px-4 py-2 text-[14px]"
-							>
-								Cancel
-							</button>
-						</div>
-					{:else}
-						<p class="text-[16px] leading-relaxed" style="color: var(--ink)">
-							{paletteResponse.value.answer}
-						</p>
-						{#if paletteResponse.value.detail && paletteResponse.value.detail.length > 0}
-							<div class="mt-3 space-y-2">
-								{#each paletteResponse.value.detail as d (d.label)}
-									<div class="flex items-center justify-between text-[14px]">
-										<span style="color: var(--ink-2)">{d.label}</span>
-										<span class="num font-medium" style="color: var(--ink)"
-											>{formatMinor(BigInt(d.amountMinor), currency)}</span
-										>
-									</div>
-								{/each}
-							</div>
-						{/if}
-						<button
-							onclick={() => {
-								paletteQuery.value = '';
-								paletteResponse.value = null;
-								paletteInputEl.value?.focus();
-							}}
-							class="mt-3 text-[13px] font-medium"
-							style="color: var(--accent-ink)"
-						>
-							Ask something else
-						</button>
-						<!-- A reply that answered nothing needs somewhere to go next. -->
-						{#if answerWasDeadEnd}
-							<div class="mt-4">
-								{@render suggestions('Try asking', EXAMPLE_PROMPTS, pickExample)}
-							</div>
-						{/if}
-					{/if}
-				</div>
-			{:else if showSuggestions}
+		<div
+			bind:this={scroller}
+			class="transcript relative min-h-0 overflow-y-auto overscroll-contain"
+		>
+			{#if showSuggestions}
 				<div class="p-4">
 					{@render suggestions(
 						completing ? 'Did you mean' : 'Try asking',
@@ -295,11 +289,141 @@
 					)}
 				</div>
 			{/if}
+			<div role="log" aria-label="Conversation">
+				{#each turns as turn, i (turn.id)}
+					<article data-turn class="p-4 {i > 0 || showSuggestions ? 'rule' : ''}">
+						<p class="text-[13px] font-medium break-words" style="color: var(--ink-3)">
+							{turn.question}
+						</p>
+						{#if !turn.reply}
+							<div class="mt-2 flex items-start justify-between gap-3">
+								<p class="text-[15px] leading-relaxed" style="color: var(--ink-2)">
+									{#if !assistEnabled}
+										Working it out…
+									{:else if slow}
+										Still looking. A longer question can take up to a minute.
+									{:else}
+										Looking through your ledger…
+									{/if}
+								</p>
+								<button
+									type="button"
+									onclick={cancelAsk}
+									class="press shrink-0 py-0.5 text-[13px] font-medium"
+									style="color: var(--accent-ink)"
+								>
+									Cancel
+								</button>
+							</div>
+						{:else}
+							<!-- The grammar's proposals often say exactly what their card says. -->
+							{#if turn.reply.answer && !(turn.reply.propose && turn.reply.answer === proposalSummary(turn.reply.propose))}
+								<p
+									class="mt-1.5 text-[16px] leading-relaxed break-words whitespace-pre-wrap"
+									style="color: var(--ink)"
+								>
+									{turn.reply.answer.trim()}
+								</p>
+							{/if}
+							{#if turn.reply.detail && turn.reply.detail.length > 0}
+								<div class="mt-3 space-y-2">
+									{#each turn.reply.detail as d, j (j)}
+										<div class="flex items-baseline justify-between gap-4 text-[14px]">
+											<span class="min-w-0 break-words" style="color: var(--ink-2)">{d.label}</span>
+											<span class="num font-medium" style="color: var(--ink)"
+												>{formatMinor(BigInt(d.amountMinor), currency)}</span
+											>
+										</div>
+									{/each}
+								</div>
+							{/if}
+							{#if turn.cards.length > 0}
+								<div class="mt-3 space-y-2.5">
+									{#each turn.cards as card, j (j)}
+										<HarmonyAction
+											{card}
+											title={card.action?.title ?? proposalSummary(card.proposal!)}
+											confirmLabel={card.action?.confirmLabel ?? proposalButton(card.proposal!)}
+											onsettled={focusInput}
+										/>
+									{/each}
+								</div>
+								{#if turn.cards.some((c) => c.status === 'ready' || c.status === 'failed')}
+									<p class="mt-2 text-[12px]" style="color: var(--ink-3)">
+										Nothing changes until you confirm.
+									</p>
+								{/if}
+							{/if}
+							{#if turn.reply.sources?.length || turn.reply.via === 'model'}
+								<p
+									class="mt-2.5 text-[12px] leading-relaxed break-words"
+									style="color: var(--ink-3)"
+								>
+									{turn.reply.via === 'model' ? 'From your connected model.' : ''}
+									{#if turn.reply.sources?.length}
+										Looked at: {turn.reply.sources.map((x) => x.label).join(' · ')}
+									{/if}
+								</p>
+							{/if}
+							{#if turn.failed && turn === latest}
+								<button
+									type="button"
+									onclick={() => retry(turn.question)}
+									class="press mt-2 text-[13px] font-medium"
+									style="color: var(--accent-ink)"
+								>
+									Try again
+								</button>
+							{/if}
+							<!-- A reply that answered nothing needs somewhere to go next. -->
+							{#if deadEnd(turn) && turn === latest && !paletteQuery.value}
+								<div class="mt-4">
+									{@render suggestions('Try asking', EXAMPLE_PROMPTS, pickExample)}
+								</div>
+							{/if}
+						{/if}
+					</article>
+				{/each}
+			</div>
 		</div>
+
+		{#if talking && !asking}
+			<div class="rule px-4 py-2.5">
+				<button
+					type="button"
+					onclick={startOver}
+					class="press text-[13px] font-medium"
+					style="color: var(--accent-ink)"
+				>
+					Start over
+				</button>
+			</div>
+		{/if}
 	</div>
 </div>
 
 <style>
+	/*
+	 * One top for every state, so the box never moves under a typing thumb. It
+	 * sits higher on a phone, and the conversation runs to whatever the keyboard
+	 * leaves.
+	 */
+	.panel {
+		--top: max(calc(env(safe-area-inset-top, 0px) + 12px), 8vh);
+		top: var(--top);
+	}
+	@media (min-width: 640px) {
+		.panel {
+			--top: 12vh;
+		}
+	}
+	.sheet {
+		max-height: calc(var(--vvh) - var(--top) - 12px);
+	}
+	.transcript {
+		flex: 0 1 auto;
+	}
+
 	/*
 	 * The mark's tint used to step 14% → 22% the moment the field held any text,
 	 * which read as the sparkle reacting to *typing* — a state nobody needs

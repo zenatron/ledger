@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db';
 import { assertSameOrigin } from '$lib/http/origin';
-import { ask } from '$lib/server/intelligence/harmony';
+import { ask, sessionContext } from '$lib/server/intelligence/harmony';
 import type { RequestHandler } from './$types';
 
 /** Amounts cross the wire as bigint minor units; JSON.stringify can't do those. */
@@ -22,15 +22,5 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	} catch {
 		error(400, 'Malformed request body');
 	}
-	return jsonSafe(
-		await ask(
-			{
-				db: getDb(),
-				workspace: locals.workspace!,
-				memberId: locals.member!.id,
-				role: locals.member!.role
-			},
-			body
-		)
-	);
+	return jsonSafe(await ask(sessionContext(getDb(), locals), body));
 };

@@ -7,6 +7,9 @@ import type { Choice } from '$lib/domain/intelligence/constrain';
  * or writes — those live entirely in the deterministic core, and the assist
  * layer can be absent (the null adapter) with zero behaviour change.
  *
+ * `chat` widens this: it lets the model ask for tool calls. It still cannot act,
+ * because the adapter only reports what was asked.
+ *
  * Neither `pickChoice`, `cleanLabel`, nor `parseCommand` ever throws: any
  * failure (off, offline, timeout, garbage) resolves to null, and the caller
  * falls back to exactly what it would have done with no model at all.
@@ -51,6 +54,32 @@ export interface AssistProvider {
 export interface ImageInput {
 	data: Uint8Array;
 	mediaType: 'image/webp' | 'image/jpeg' | 'image/png';
+}
+
+/** A call the model asked for. Nothing has run: the caller decides what does. */
+export interface ChatToolCall {
+	id: string;
+	name: string;
+	args: Record<string, unknown>;
+	/** The arguments didn't parse as a JSON object, so `args` is empty. */
+	malformed?: boolean;
+}
+
+export type ChatTurn =
+	| { role: 'system' | 'user'; content: string }
+	| { role: 'assistant'; content: string; toolCalls?: ChatToolCall[] }
+	| { role: 'tool'; content: string; toolCallId: string; name: string };
+
+export interface ChatTool {
+	name: string;
+	description: string;
+	/** JSON Schema for the arguments object. */
+	parameters: Record<string, unknown>;
+}
+
+export interface ChatReply {
+	text: string | null;
+	toolCalls: ChatToolCall[];
 }
 
 export interface LlmAssist {
@@ -104,6 +133,19 @@ export interface LlmAssist {
 	 * falls back to its deterministic "I couldn't understand that" reply.
 	 */
 	answerQuestion(req: { query: string; briefing: string }): Promise<string | null>;
+
+	/**
+	 * One round of a conversation in which the model may ask for tool calls. The
+	 * adapter runs nothing; which calls run, and which only become something to
+	 * confirm, is `server/intelligence/agent`'s job. Null when off, unreachable,
+	 * timed out, or the model can't take tools at all.
+	 */
+	chat(req: {
+		messages: ChatTurn[];
+		tools: ChatTool[];
+		maxTokens?: number;
+		timeoutMs?: number;
+	}): Promise<ChatReply | null>;
 
 	/**
 	 * Read caller-named fields off an image. Values come back as **raw strings**.

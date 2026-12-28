@@ -91,12 +91,19 @@ Ask a question in ordinary language and get an answer computed from your own
 figures. The parser runs locally and ships with the app, so it works without any
 model configured and makes no network calls.
 
-Connecting a language model is optional, and what it is allowed to do is narrow.
-It can pick from option sets the app already holds, or read text for the app's
-own parsers. It has no route to approving a purchase or changing a figure. Every
-response is validated first, so a bad one turns into an empty suggestion instead
-of bad data, and nothing reaches the database without somebody confirming it.
-Switch it off and every screen falls back to the deterministic behavior.
+Connecting a language model is optional. With one, you can ask in your own words
+and follow up. It looks things up across the ledger as the person asking, so it
+sees what they can see and no more, and it can prepare changes: a new purchase, a
+budget, an answer to a request. A prepared change is a card that the app writes
+from the real values, and nothing happens until a person confirms it. Permissions
+and approval rules apply as they do everywhere else, and administration (members,
+tokens, bank connections, AI settings) is out of its reach. Switch it off, or let
+the model fail, and Harmony answers from its built-in grammar.
+
+**What leaves your server.** With a model on your own machine, nothing does. With
+an outside provider, the question, the recent conversation and the entries looked
+up to answer it (names, amounts, shops, notes) are sent to that provider. Gifts
+hidden from you are never sent on your behalf.
 
 Point it at Ollama on your own machine, or at any OpenAI-compatible endpoint.
 
@@ -225,12 +232,15 @@ provider.
 
 ### Connect an assistant
 
-Bearer tokens with read, log and approve scopes, and an MCP server so Claude,
-ChatGPT or your editor can query the workspace in plain language.
+Bearer tokens with read, log and approve scopes, and an MCP server so Claude
+or your editor can look things up in plain language, record spending and, if you
+allow it, approve requests.
 
 A token acts as the member it belongs to, so approval policies still apply,
 gift-mode seals still hide purchases from it, and a member limited to their own
 buckets stays limited over the API. Coordinates have no write path at all.
+
+[How to connect, and what to watch for](docs/mcp.md).
 
 </td>
 </tr>

@@ -17,6 +17,8 @@ import {
 	VISION_TIMEOUT_MS
 } from './prompt';
 import { parseActionJson } from './parse-action';
+import { CHAT_TIMEOUT_MS, postJson, readReply } from './chat';
+import type { ChatTurn } from '$lib/ports/llm-assist';
 
 /**
  * External assist over any OpenAI-compatible chat API (OpenAI, Groq, Together,
@@ -89,6 +91,38 @@ export function openaiAssist(cfg: {
 
 	return {
 		available: true,
+		async chat({ messages, tools, maxTokens, timeoutMs = CHAT_TIMEOUT_MS }) {
+			const body: Record<string, unknown> = {
+				model: cfg.model,
+				messages: messages.map(openaiTurn),
+				temperature: 0,
+				...(maxTokens ? { max_tokens: maxTokens } : {}),
+				...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: t })) } : {})
+			};
+			const stopAt = Date.now() + timeoutMs;
+			// Some models refuse a parameter outright; drop it and ask again. A
+			// refusal of `tools` is not one of these: the caller needs to know.
+			for (;;) {
+				const left = stopAt - Date.now();
+				if (left <= 0) return null;
+				const res = await postJson(`${base}/v1/chat/completions`, authHeaders, body, left);
+				if (!res) return null;
+				if (res.status === 400) {
+					const refused = ['temperature', 'max_tokens'].find(
+						(key) => key in body && res.text.includes(key)
+					);
+					if (!refused) return null;
+					delete body[refused];
+					continue;
+				}
+				if (res.status < 200 || res.status >= 300) return null;
+				try {
+					return readReply(JSON.parse(res.text)?.choices?.[0]?.message);
+				} catch {
+					return null;
+				}
+			}
+		},
 		describe: () => ({ mode: 'external', endpoint: base, model: cfg.model }),
 		async ping() {
 			try {
@@ -125,4 +159,20 @@ export function openaiAssist(cfg: {
 			return raw === null ? null : parseTranscriptionRows(raw, req.maxRows);
 		}
 	};
+}
+
+function openaiTurn(t: ChatTurn): Record<string, unknown> {
+	if (t.role === 'tool') return { role: 'tool', tool_call_id: t.toolCallId, content: t.content };
+	if (t.role === 'assistant' && t.toolCalls?.length) {
+		return {
+			role: 'assistant',
+			content: t.content || null,
+			tool_calls: t.toolCalls.map((c) => ({
+				id: c.id,
+				type: 'function',
+				function: { name: c.name, arguments: JSON.stringify(c.args) }
+			}))
+		};
+	}
+	return { role: t.role, content: t.content };
 }

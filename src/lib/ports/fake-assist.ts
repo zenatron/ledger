@@ -21,6 +21,7 @@ export function fakeAssist(over: Partial<LlmAssist> = {}): LlmAssist {
 		cleanLabel: async () => null,
 		parseCommand: async () => null,
 		answerQuestion: async () => null,
+		chat: async () => null,
 		readFields: async () => null,
 		readRows: async () => null,
 		...over
