@@ -6,6 +6,7 @@ import SwiftUI
 struct BankSyncScreen: View {
     @Environment(Session.self) private var session
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var page: BankPage?
     @State private var loadError: Error?
     @State private var note: String?
@@ -49,24 +50,18 @@ struct BankSyncScreen: View {
     @ViewBuilder
     private func content(_ p: BankPage) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Read-only, one way", systemImage: "checkmark.shield")
+            socket(p)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Read-only, one way")
                     .font(Typeface.body(16, .semibold))
                     .foregroundStyle(Palette.ink)
-                Text("Transactions from your banks and cards arrive through SimpleFIN, a read-only bridge. Nothing here can move money. New lines land in Reconcile, matched to purchases you've already logged where possible. Nothing reaches the ledger until someone says so.")
+                Text("Lines from your bank arrive in Reconcile, through SimpleFIN. Nothing here can move money, and nothing reaches the ledger until someone says so.")
                     .font(Typeface.body(13))
                     .foregroundStyle(Palette.ink3)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline))
+            .padding(.horizontal, 4)
 
-            if !p.secretsConfigured {
-                Text("Bank sync is off on this server. It needs SECRETS_KEY set, so the bank credential is always stored encrypted.")
-                    .font(Typeface.body(14))
-                    .foregroundStyle(Palette.deny)
-            }
             if let note { Text(note).font(Typeface.body(14)).foregroundStyle(Palette.ink2) }
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
 
@@ -78,12 +73,12 @@ struct BankSyncScreen: View {
                     .font(Typeface.body(16, .semibold))
             }
 
-            rules(p)
+            if p.secretsConfigured || !p.rules.isEmpty { rules(p) }
 
             if !p.runs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Overline(text: "Recent syncs").padding(.horizontal, 4)
-                    CardStack {
+                    VStack(spacing: 0) {
                         ForEach(p.runs.prefix(6)) { r in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -99,8 +94,10 @@ struct BankSyncScreen: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
+                            if r.id != p.runs.prefix(6).last?.id { Rule().padding(.horizontal, 16) }
                         }
                     }
+                    .paperSheet()
                 }
             }
         }
@@ -115,28 +112,80 @@ struct BankSyncScreen: View {
         }
     }
 
+    private enum Link { case on, off, attention }
+
+    /// The plug says it: home with the lamp lit, lying out, or half way in.
+    private func socket(_ p: BankPage) -> some View {
+        let live = p.connections.filter { $0.status != "disconnected" }
+        let (link, title, line): (Link, String, String) =
+            if !p.secretsConfigured {
+                (.off, "Switched off on your server", "Bank details are only ever stored encrypted, so the server needs a SECRETS_KEY first. Whoever runs it can set one.")
+            } else if live.isEmpty {
+                (.off, "No bank connected", p.isOwner ? "Connect one and its lines arrive on their own." : "An owner can connect one.")
+            } else if let bad = live.first(where: { $0.status != "active" }) {
+                (.attention, bad.status == "revoked" ? "Access revoked" : "Needs attention", bad.label ?? bad.host ?? "SimpleFIN")
+            } else {
+                (.on, "Connected", live.compactMap(\.lastSuccessAt).max().map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+            }
+        let name = switch link {
+        case .on: "desk-plug-on"
+        case .off: "desk-plug-off"
+        case .attention: "desk-plug-attention"
+        }
+        return VStack(spacing: 6) {
+            Image(name)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 180)
+                .id(name)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Typeface.display(22, relativeTo: .title3))
+                .foregroundStyle(link == .attention ? Palette.pending : Palette.ink)
+            Text(line)
+                .font(Typeface.body(14))
+                .foregroundStyle(Palette.ink3)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .animation(.easeOut(duration: 0.3), value: name)
+    }
+
     private func connection(_ c: BankPage.Connection, _ p: BankPage) -> some View {
         let (label, color) = statusLabel(c.status)
+        // With one connection the plug above already says how it stands.
+        let alone = p.secretsConfigured && p.connections.filter { $0.status != "disconnected" }.count == 1
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
+            // The chip drops under the name rather than breaking its own words.
+            let head = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top))
+            head {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(c.label ?? c.host ?? "SimpleFIN").font(Typeface.body(17, .semibold)).foregroundStyle(Palette.ink)
-                    Text(c.lastSuccessAt.map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
-                        .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                    if !alone {
+                        Text(c.lastSuccessAt.map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+                            .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                    }
                 }
-                Spacer()
-                StateChip(text: label, color: color, filled: true)
+                if !typeSize.isAccessibilitySize { Spacer() }
+                if !alone { StateChip(text: label, color: color, filled: true) }
             }
             if let err = c.lastError {
                 Text(err).font(Typeface.body(13)).foregroundStyle(Palette.deny)
             }
-            CardStack {
+            VStack(spacing: 0) {
                 if c.accounts.isEmpty {
                     Text("No accounts reported yet. Link some at SimpleFIN Bridge, then tap Sync now.")
                         .font(Typeface.body(14)).foregroundStyle(Palette.ink3).padding(16)
                 }
-                ForEach(c.accounts) { a in account(a, c, p) }
+                ForEach(c.accounts) { a in
+                    if a.id != c.accounts.first?.id { Rule().padding(.horizontal, 16) }
+                    account(a, c, p)
+                }
             }
+            .paperSheet()
             if p.isOwner {
                 HStack(spacing: 12) {
                     Button { Task { await act("sync", ["connectionId": .one(c.id)]) } } label: {
@@ -161,9 +210,12 @@ struct BankSyncScreen: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(a.name).font(Typeface.body(16)).foregroundStyle(Palette.ink)
-                Text([a.institution ?? "Account", a.balanceMinor.map { Format.money($0, a.currency ?? p.currency) }, a.unsupportedReason]
-                    .compactMap { $0 }.joined(separator: " · "))
+                Text([a.institution ?? "Account", a.unsupportedReason].compactMap { $0 }.joined(separator: " · "))
                     .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                if let b = a.balanceMinor {
+                    Text(Format.money(b, a.currency ?? p.currency))
+                        .font(Typeface.body(17, .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                }
                 if a.enabled {
                     Text(a.visibility == "shared" ? "Shared with everyone"
                          : a.holderMemberId == p.viewerId ? "Only you see its lines"
@@ -179,10 +231,12 @@ struct BankSyncScreen: View {
                     }
                     .font(Typeface.body(14, .semibold))
                     .foregroundStyle(Palette.approve)
+                    .frame(minHeight: 44)
                 } else {
                     Button("Sync this") { enabling = a }
                         .font(Typeface.body(14, .semibold))
                         .foregroundStyle(accent)
+                        .frame(minHeight: 44)
                 }
             } else if a.enabled {
                 Text("Syncing").font(Typeface.body(12)).foregroundStyle(Palette.approve)
@@ -206,7 +260,7 @@ struct BankSyncScreen: View {
             Text("Applied to each new line that doesn't match a purchase. The first matching rule wins.")
                 .font(Typeface.body(13)).foregroundStyle(Palette.ink3).padding(.horizontal, 4)
             if !p.rules.isEmpty {
-                CardStack {
+                VStack(spacing: 0) {
                     ForEach(p.rules) { r in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -222,14 +276,17 @@ struct BankSyncScreen: View {
                             if p.isOwner {
                                 Button { Task { await act("deleteRule", ["ruleId": .one(r.id)]) } } label: {
                                     Image(systemName: "trash").foregroundStyle(Palette.deny)
+                                        .frame(width: 44, height: 44)
                                 }
                                 .accessibilityLabel("Delete rule")
                             }
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
+                        if r.id != p.rules.last?.id { Rule().padding(.horizontal, 16) }
                     }
                 }
+                .paperSheet()
                 if p.isOwner {
                     Button("Apply rules to waiting lines") { Task { await act("reapply", [:]) } }
                         .font(Typeface.body(15, .semibold))
@@ -445,7 +502,7 @@ private struct BankRuleSheet: View {
                     if action == "categorize" {
                         Picker("Category", selection: $categoryId) {
                             Text("Choose").tag("")
-                            ForEach(page.categories, id: \.id) { c in Text([c.icon, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id) }
+                            ForEach(page.categories, id: \.id) { c in Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id) }
                         }
                         TextField("Rename to (optional)", text: $renameTo)
                     }

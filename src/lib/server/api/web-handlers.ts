@@ -195,7 +195,13 @@ export async function runPageAction(
 				form.append(k, x === true ? 'on' : String(x));
 			}
 		}
-		request = new Request(event.url, { method: 'POST', body: form });
+		// The audit trail names the device from this header.
+		const ua = event.request.headers.get('user-agent');
+		request = new Request(event.url, {
+			method: 'POST',
+			body: form,
+			headers: ua ? { 'user-agent': ua } : {}
+		});
 	}
 	if (!allowed.includes(name) || !actions[name]) {
 		return apiError(400, 'bad_request', 'Unknown action');

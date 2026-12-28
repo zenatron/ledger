@@ -5,10 +5,12 @@
  * "expires in 30 days" and the audit log recorded the date, while the token
  * itself authenticated forever.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { makeTestDb, seedWorkspace, type TestDb } from '$lib/repo/_test/harness';
 import { uuidv7 } from '$lib/infra/id/uuidv7';
 import { authenticateToken, createToken } from './api-tokens';
+
+vi.mock('$lib/server/env', () => ({ getEnv: () => ({}) }));
 
 let h: TestDb | undefined;
 afterEach(async () => {

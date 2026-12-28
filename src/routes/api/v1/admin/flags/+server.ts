@@ -10,6 +10,7 @@ import { isHttpError } from '@sveltejs/kit';
 import { api, apiError } from '$lib/server/api/v1';
 import { wsContextFor } from '$lib/server/api/web-handlers';
 import { publishChange } from '$lib/infra/events/bus';
+import { insertSecurityEvent } from '$lib/server/repo/security-events';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = (event) =>
@@ -33,6 +34,21 @@ export const POST: RequestHandler = (event) =>
 		try {
 			const res = await handler.POST(wsContextFor(ctx), { request });
 			publishChange(ctx.authed.workspace.id);
+			if (scope === 'workspace' && res.ok) {
+				// Logged as the web's endpoint logs it.
+				await insertSecurityEvent(ctx.db, {
+					id: ctx.deps.ids.newId(),
+					at: ctx.now,
+					action: 'workspace.settings_changed',
+					workspaceId: ctx.authed.workspace.id,
+					actorUserId: ctx.authed.user.id,
+					actorMemberId: ctx.authed.member.id,
+					actorName: ctx.authed.user.displayName,
+					detail: { flag: String(body?.flag), value: body?.value === true, via: 'app' },
+					ip: event.getClientAddress(),
+					userAgent: event.request.headers.get('user-agent')
+				});
+			}
 			return res;
 		} catch (e) {
 			if (isHttpError(e))

@@ -9,9 +9,9 @@ struct LedgerScreen: View {
     @State private var denying: PurchaseItem?
     @State private var denyReason = ""
     @State private var decided = 0
+    /// Requests just answered from the list, wearing their stamp before they leave.
+    @State private var stamped: [String: Verdict] = [:]
     @State private var path = NavigationPath()
-    @State private var composing = false
-    @State private var describe: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -67,11 +67,21 @@ struct LedgerScreen: View {
                 }
 
                 if model.loaded && model.entries.isEmpty && model.errorText == nil {
-                    Text(model.search.isEmpty && model.tokens.isEmpty ? "Nothing in the ledger yet." : "Nothing matches that.")
-                        .font(Typeface.body(16))
-                        .foregroundStyle(Palette.ink3)
+                    let blank = model.search.isEmpty && model.tokens.isEmpty
+                    VStack(spacing: 4) {
+                        HarmonyBird(mood: blank ? .asleep : .thinking).frame(width: 150, height: 150)
+                        Text(blank ? "Nothing in the ledger yet." : "Nothing matches that.")
+                            .font(Typeface.body(16))
+                            .foregroundStyle(Palette.ink3)
+                        if blank {
+                            Text("Tap + to log what you buy, or to ask first.")
+                                .font(Typeface.body(14))
+                                .foregroundStyle(Palette.ink3)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 32)
+                        .padding(.vertical, 20)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -103,14 +113,6 @@ struct LedgerScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { HarmonyButton() }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { describe = nil; composing = true } label: {
-                        Image(systemName: "plus")
-                    }
-                    .buttonStyle(.glassProminent)
-                    .accessibilityLabel("New purchase")
-                }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
                     }
@@ -126,29 +128,10 @@ struct LedgerScreen: View {
             .navigationDestination(for: PurchaseRef.self) { ref in
                 PurchaseDetailScreen(id: ref.id, me: me) { model.removeFromQueue(ref.id) }
             }
-            .sheet(isPresented: $composing) {
-                NewPurchaseSheet(me: me, describe: describe) { _ in
-                    Task { if let api = session.api { await model.load(api, session: session) } }
-                }
-            }
             .onChange(of: Push.shared.pendingPurchaseId, initial: true) { _, id in
                 guard let id else { return }
                 Push.shared.pendingPurchaseId = nil
-                composing = false
                 path = NavigationPath([PurchaseRef(id: id)])
-            }
-            .onChange(of: AppRoutes.shared.describe) { _, text in
-                guard let text else { return }
-                AppRoutes.shared.describe = nil
-                path = NavigationPath()
-                describe = text
-                composing = true
-            }
-            .onChange(of: Push.shared.pendingCompose, initial: true) { _, go in
-                guard go else { return }
-                Push.shared.pendingCompose = false
-                path = NavigationPath()
-                composing = true
             }
             .onChange(of: Push.shared.arrivals) {
                 Task { if let api = session.api { await model.load(api, session: session) } }
@@ -207,11 +190,15 @@ struct LedgerScreen: View {
             Section {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
-                        PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, waiting: true)
+                        if decidable {
+                            DecisionSlip(item: item, staleAfterHours: me.workspace.staleAfterHours, verdict: stamped[item.id])
+                        } else {
+                            PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .todo)
+                        }
                     }
                     .navigationLinkIndicatorVisibility(.hidden)
                     .purchaseContextMenu(item, me: me, actions: menuActions)
-                    .ledgerRowStyle()
+                    .modifier(TodoRowStyle(slip: decidable))
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         if decidable && item.canDecide && me.canApprove {
                             Button { Task { await approve(item) } } label: {
@@ -249,13 +236,13 @@ struct LedgerScreen: View {
         switch entry {
         case .purchase(let item):
             NavigationLink(value: item) {
-                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, waiting: false)
+                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .day)
             }
             .navigationLinkIndicatorVisibility(.hidden)
             .purchaseContextMenu(item, me: me, actions: menuActions)
             .ledgerRowStyle()
         case .movement(let m):
-            MovementRow(movement: m).ledgerRowStyle()
+            MovementRow(movement: m, place: .day).ledgerRowStyle()
         }
     }
 
@@ -266,11 +253,19 @@ struct LedgerScreen: View {
             show: { filter in path.append(filter) })
     }
 
+    /// The mark lands on the slip, is seen, and the slip leaves the desk.
+    private func stamp(_ id: String, _ verdict: Verdict) async {
+        withAnimation(.easeIn(duration: 0.18)) { stamped[id] = verdict }
+        try? await Task.sleep(for: .milliseconds(750))
+        withAnimation { model.removeFromQueue(id) }
+        stamped[id] = nil
+    }
+
     private func approve(_ item: PurchaseItem) async {
         guard let api = session.api else { return }
         do {
             let _: Decision = try await api.post("purchases/\(item.id)/approve")
-            model.removeFromQueue(item.id)
+            await stamp(item.id, .approved)
             decided += 1
             await model.load(api, session: session)
         } catch {
@@ -286,8 +281,8 @@ struct LedgerScreen: View {
             let reason = denyReason.trimmingCharacters(in: .whitespaces)
             let _: Decision = try await api.post(
                 "purchases/\(item.id)/deny", body: reason.isEmpty ? [:] : ["reason": reason])
-            model.removeFromQueue(item.id)
             Haptics.warning()
+            await stamp(item.id, .denied)
             await model.load(api, session: session)
         } catch {
             Haptics.error()
@@ -341,7 +336,7 @@ struct LedgerDay: Identifiable {
             switch entry {
             case .purchase(let p):
                 at = p.at
-                if p.state == .completed || p.state == .refunded { spent = p.isRefund ? -p.amountMinor : p.amountMinor }
+                if p.state == .completed || p.state == .refunded { spent = p.amountMinor }
             case .movement(let m):
                 at = m.at
             }

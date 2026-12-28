@@ -2,8 +2,9 @@ import CoreLocation
 import PhotosUI
 import SwiftUI
 
-/// Log what you bought, or ask before buying. One sheet, two intents — the
-/// server's approval policy decides where each one lands, exactly as on the web.
+/// Log what you bought, or ask before buying: one slip of till paper, two
+/// intents. The server's approval policy decides where each one lands, exactly
+/// as on the web. What you usually buy waits above the keyboard.
 struct NewPurchaseSheet: View {
     let me: Me
     /// A sentence to read into the fields on open (Harmony's "log a purchase").
@@ -32,7 +33,16 @@ struct NewPurchaseSheet: View {
     @State private var describeText = ""
     @State private var parsing = false
     @State private var describeNote: String?
+    /// The sentence line shows once it's wanted.
+    @State private var saying = false
+    @State private var usuals: [Usual] = []
+    @State private var month: Activity?
+    /// The slip has been handed in, and is on its way out.
+    @State private var sent = false
     @FocusState private var focus: Field?
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var valueSide: TextAlignment { typeSize.isAccessibilitySize ? .leading : .trailing }
 
     private enum Field { case amount, item, merchant, note, describe }
 
@@ -47,62 +57,11 @@ struct NewPurchaseSheet: View {
                     .pickerStyle(.segmented)
                     .padding(.top, 4)
 
-                    Text(intent == .log ? "Already bought it. Recorded now, or sent for approval if your rules say so."
-                                        : "Not bought yet. Goes to your approver before you spend it.")
-                        .font(Typeface.body(14))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 10)
+                    if saying { describeLine.padding(.top, 14) }
 
-                    describeLine.padding(.top, 16)
+                    slip.padding(.top, 16)
 
-                    amountField.padding(.top, 12)
-
-                    field("What was it?", text: $itemName, focus: .item)
-                        .padding(.top, 8)
-
-                    if !me.categories.isEmpty {
-                        Overline(text: "Category").padding(.top, 24).padding(.bottom, 10)
-                        categoryChips
-                    }
-
-                    Overline(text: "Details").padding(.top, 24).padding(.bottom, 4)
-                    Rule()
-                    field("Store or vendor", text: $merchant, focus: .merchant, inline: true)
-                    if intent == .log {
-                        HStack {
-                            Text("When").foregroundStyle(Palette.ink3)
-                            Spacer()
-                            DatePicker("When", selection: $spentOn, in: ...Date.now, displayedComponents: .date)
-                                .labelsHidden()
-                        }
-                        .font(Typeface.body(17))
-                        .padding(.vertical, 8)
-                        Rule()
-                    }
-                    if me.workspace.locationEnabled == true {
-                        Toggle(isOn: $pinHere) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Pin where I am").foregroundStyle(Palette.ink)
-                                Text(location.status)
-                                    .font(Typeface.body(13))
-                                    .foregroundStyle(Palette.ink4)
-                            }
-                        }
-                        .font(Typeface.body(17))
-                        .tint(accent)
-                        .padding(.vertical, 10)
-                        .onChange(of: pinHere) { _, on in if on { location.start() } }
-                        Rule()
-                    }
-                    TextField("Note", text: $note, axis: .vertical)
-                        .font(Typeface.body(17))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1...4)
-                        .focused($focus, equals: .note)
-                        .padding(.vertical, 14)
-                    Rule()
-
-                    photoRow.padding(.top, 20)
+                    extras.padding(.top, 20)
 
                     if let errorText {
                         Text(errorText)
@@ -111,23 +70,16 @@ struct NewPurchaseSheet: View {
                             .padding(.top, 16)
                     }
 
-                    Button {
-                        Task { await submit() }
-                    } label: {
-                        HStack(spacing: 10) {
-                            if busy { ProgressView().tint(Palette.paper) }
-                            Text(submitLabel)
-                        }
-                    }
-                    .buttonStyle(InkButtonStyle())
-                    .disabled(busy || !canSubmit)
-                    .opacity(canSubmit ? 1 : 0.5)
-                    .padding(.top, 24)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
             .scrollDismissesKeyboard(.immediately)
+            .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .animation(.snappy(duration: 0.25), value: saying)
+            .animation(.snappy(duration: 0.25), value: intent)
+            .task { await loadHelp() }
             .paperBackground()
             .navigationTitle(intent == .log ? "New purchase" : "Ask first")
             .navigationBarTitleDisplayMode(.inline)
@@ -146,6 +98,7 @@ struct NewPurchaseSheet: View {
             // frame as presentation leaves the keyboard half-attached.
             .task {
                 if let describe, !describe.isEmpty {
+                    saying = true
                     describeText = describe
                     await parseDescription()
                     return
@@ -166,8 +119,199 @@ struct NewPurchaseSheet: View {
 
     // MARK: pieces
 
-    private var currencySymbol: String {
-        Format.money(0, me.workspace.currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
+    private var slip: some View {
+        VStack(spacing: 0) {
+            ServiceMark(label: ServiceMark.known(Self.filled(merchant), Self.filled(itemName)), emoji: category?.icon, symbol: "bag",
+                        tint: category?.color.map { Palette.tint($0) }, size: 56)
+                .padding(.top, 20)
+            amountField.padding(.top, 6)
+            TextField("What was it?", text: $itemName)
+                .font(Typeface.body(20, .medium))
+                .foregroundStyle(Palette.ink)
+                .multilineTextAlignment(.center)
+                .focused($focus, equals: .item)
+                .submitLabel(.next)
+                .onSubmit { focus = .merchant }
+                .frame(minHeight: 44)
+            if let effect {
+                Text(effect.text(me.workspace.currency))
+                    .font(Typeface.body(15, effect.leftMinor < 0 ? .semibold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(effect.leftMinor < 0 ? Palette.deny : Palette.ink3)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 2)
+            }
+            SlipRule().padding(.top, 16)
+            line("Store") {
+                TextField("Optional", text: $merchant)
+                    .multilineTextAlignment(valueSide)
+                    .foregroundStyle(Palette.ink)
+                    .focused($focus, equals: .merchant)
+                    .submitLabel(.done)
+                    .onSubmit { focus = nil }
+                    .accessibilityLabel("Store or vendor")
+            }
+            if !me.categories.isEmpty {
+                line("Category") { categoryMenu }
+            }
+            if intent == .log {
+                line("When") {
+                    DatePicker("When", selection: $spentOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
+                }
+            }
+            line("Note") {
+                TextField("Optional", text: $note, axis: .vertical)
+                    .multilineTextAlignment(valueSide)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1...4)
+                    .focused($focus, equals: .note)
+                    .accessibilityLabel("Note")
+            }
+            SlipRule()
+            Group {
+                if intent == .log {
+                    Text("Already bought. Your approval rules still apply.")
+                        .font(Typeface.body(14))
+                        .foregroundStyle(Palette.ink3)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 16)
+                } else {
+                    StampSpace().padding(.vertical, 20)
+                }
+            }
+            .padding(.bottom, 9)
+        }
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
+        .background {
+            SlipShape()
+                .fill(Palette.surface)
+                .stroke(Palette.hairline, lineWidth: 1)
+                .shadow(color: .black.opacity(0.08), radius: 12, y: 6)
+        }
+        // Handed over: it leaves by the top, as the sheet closes behind it.
+        .offset(y: sent ? -900 : 0)
+        .rotationEffect(.degrees(sent ? 4 : 0))
+    }
+
+    private func line<V: View>(_ label: String, @ViewBuilder _ value: () -> V) -> some View {
+        // At the largest sizes the value goes under its label, not squeezed beside it.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
+            Text(label).foregroundStyle(Palette.ink3).lineLimit(1).accessibilityHidden(true)
+            if !stacked { Spacer(minLength: 0) }
+            value()
+        }
+        .font(Typeface.body(17))
+        .padding(.vertical, stacked ? 10 : 0)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+    }
+
+    private var category: Me.Category? { me.categories.first { $0.id == categoryId } }
+
+    private var categoryMenu: some View {
+        Menu {
+            Picker("Category", selection: $categoryId) {
+                Text("None").tag(String?.none)
+                ForEach(me.categories) { c in
+                    Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(Optional(c.id))
+                }
+            }
+        } label: {
+            GlassMenuLabel(category.map { [$0.icon, $0.name].compactMap { $0 }.joined(separator: " ") } ?? "Choose")
+                .lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.glass)
+        .accessibilityLabel("Category")
+        .accessibilityValue(category?.name ?? "None")
+        .sensoryFeedback(.selection, trigger: categoryId)
+    }
+
+    /// What can be clipped to the slip: a photo, a place.
+    private var extras: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            photoRow
+            if me.workspace.locationEnabled == true {
+                Toggle(isOn: $pinHere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pin where I am").foregroundStyle(Palette.ink)
+                        Text(location.status)
+                            .font(Typeface.body(13))
+                            .foregroundStyle(Palette.ink3)
+                    }
+                }
+                .font(Typeface.body(17))
+                .tint(accent)
+                .onChange(of: pinHere) { _, on in if on { location.start() } }
+            }
+        }
+    }
+
+    /// While you write, what you usually buy; when you've stopped, the way out.
+    @ViewBuilder
+    private var bottomBar: some View {
+        switch focus {
+        case .amount, .item, .merchant:
+            UsualsStrip(usuals: suggestions, currency: me.workspace.currency, onSay: say, onPick: use)
+        case .note, .describe:
+            EmptyView()
+        case nil:
+            Button { Task { await submit() } } label: {
+                HStack(spacing: 10) {
+                    if busy { ProgressView().tint(Palette.paper) }
+                    Text(submitLabel)
+                }
+            }
+            .buttonStyle(InkButtonStyle())
+            .disabled(busy || !canSubmit)
+            .opacity(canSubmit ? 1 : 0.5)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+        }
+    }
+
+    // MARK: what it already knows
+
+    private var suggestions: [Usual] {
+        let typed = (focus == .merchant ? merchant : itemName).trimmingCharacters(in: .whitespaces)
+        return Array(usuals.filter { $0.matches(typed) && $0.id != Usual.key(itemName, Self.filled(merchant)) }.prefix(8))
+    }
+
+    /// Only this month's budgets are known, so a purchase dated earlier says nothing.
+    private var effect: BudgetEffect? {
+        guard intent == .request || Calendar.current.isDate(spentOn, equalTo: .now, toGranularity: .month) else { return nil }
+        return BudgetEffect(month, categoryId: categoryId, minor: amountMinor ?? 0)
+    }
+
+    /// Both are extras: the slip works the same without them.
+    private func loadHelp() async {
+        guard let api = session.api else { return }
+        async let page: LedgerPage? = try? api.get("ledger", query: [URLQueryItem(name: "limit", value: "100")])
+        async let activity: Activity? = try? api.get("activity", query: [URLQueryItem(name: "period", value: "month")])
+        usuals = Usual.from(await page?.entries ?? [])
+        month = await activity
+    }
+
+    private func say() {
+        saying = true
+        focus = .describe
+    }
+
+    private func use(_ u: Usual) {
+        itemName = u.itemName
+        merchant = u.merchantName ?? ""
+        categoryId = me.categories.first { $0.id == u.category?.id }?.id
+        // What you've typed stands; otherwise it's what it cost last time.
+        if amountMinor ?? 0 <= 0 { amount = MoneyField.decimal(u.amountMinor, me.workspace.currency) }
+        Haptics.tap()
+        focus = nil
+    }
+
+    private static func filled(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
     }
 
     /// Type or dictate it in one go — "23 on lunch at Chipotle" — and the
@@ -225,65 +369,10 @@ struct NewPurchaseSheet: View {
     }
 
     private var amountField: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(currencySymbol)
-                .font(Typeface.display(40))
-                .foregroundStyle(Palette.ink3)
-            TextField("0.00", text: $amount)
-                .font(Typeface.display(56))
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-                .keyboardType(.decimalPad)
-                .focused($focus, equals: .amount)
-                .onChange(of: amount) { _, v in
-                    let clean = Self.sanitize(v)
-                    if clean != v { amount = clean }
-                }
-                .accessibilityLabel("Amount")
+        AmountEntry(amount: $amount, currency: me.workspace.currency) {
+            TextField("0.00", text: $amount).focused($focus, equals: .amount)
         }
-    }
-
-    private func field(_ placeholder: String, text: Binding<String>, focus f: Field, inline: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            TextField(placeholder, text: text)
-                .font(Typeface.body(inline ? 17 : 22, inline ? .regular : .medium))
-                .foregroundStyle(Palette.ink)
-                .focused($focus, equals: f)
-                .submitLabel(f == .item ? .next : .done)
-                .onSubmit { focus = f == .item ? .merchant : nil }
-                .padding(.vertical, 14)
-            Rule()
-        }
-    }
-
-    private var categoryChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(me.categories) { c in
-                    let on = categoryId == c.id
-                    Button {
-                        categoryId = on ? nil : c.id
-                        focus = nil
-                    } label: {
-                        HStack(spacing: 6) {
-                            if let icon = c.icon { Text(icon) }
-                            Text(c.name)
-                        }
-                        .font(Typeface.body(15, on ? .semibold : .regular))
-                        .foregroundStyle(on ? Palette.paper : Palette.ink)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
-                        .background(Capsule().fill(on ? Palette.ink : Palette.surface))
-                        .overlay(Capsule().strokeBorder(on ? .clear : Palette.hairlineStrong, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 20)
-        }
-        .padding(.horizontal, -20)
-        .sensoryFeedback(.selection, trigger: categoryId)
+        .onTapGesture { focus = .amount }
     }
 
     private var photoRow: some View {
@@ -311,7 +400,7 @@ struct NewPurchaseSheet: View {
                 .buttonStyle(OutlineButtonStyle())
             }
             PhotosPicker(selection: $pickedItem, matching: .images) {
-                Label(photo == nil ? "Choose" : "Replace", systemImage: "photo.on.rectangle")
+                Label(photo == nil ? "Add a photo" : "Replace", systemImage: "photo.on.rectangle")
             }
             .buttonStyle(OutlineButtonStyle())
         }
@@ -324,13 +413,12 @@ struct NewPurchaseSheet: View {
         !itemName.trimmingCharacters(in: .whitespaces).isEmpty && (Decimal(string: amount) ?? 0) > 0
     }
 
+    private var amountMinor: Int? {
+        Decimal(string: amount).map { NSDecimalNumber(decimal: $0 * pow(10, Self.fractionDigits(me.workspace.currency))).intValue }
+    }
+
     private var submitLabel: String {
-        let money = (Decimal(string: amount)).flatMap { d -> String? in
-            guard d > 0 else { return nil }
-            let digits = Self.fractionDigits(me.workspace.currency)
-            let minor = NSDecimalNumber(decimal: d * pow(10, digits)).intValue
-            return Format.money(minor, me.workspace.currency)
-        }
+        let money = amountMinor.flatMap { $0 > 0 ? Format.money($0, me.workspace.currency) : nil }
         switch (intent, money) {
         case (.log, let m?): return "Log \(m)"
         case (.request, let m?): return "Ask for \(m)"
@@ -374,7 +462,7 @@ struct NewPurchaseSheet: View {
         focus = nil
         busy = true
         errorText = nil
-        defer { busy = false }
+        // Stays busy once it's saved: a tap while the sheet closes would log it twice.
 
         let trimmed = { (s: String) -> String? in
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -401,9 +489,14 @@ struct NewPurchaseSheet: View {
                 try? await api.put("purchases/\(made.id)/photo", data: jpeg, contentType: "image/jpeg")
             }
             created += 1
+            if !still {
+                withAnimation(.easeIn(duration: 0.32)) { sent = true }
+                try? await Task.sleep(for: .milliseconds(260))
+            }
             onCreated(made)
             dismiss()
         } catch {
+            busy = false
             session.handle(error)
             errorText = error.localizedDescription
         }

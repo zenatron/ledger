@@ -73,6 +73,7 @@ export function ledgerOptsFromUrl(params: URLSearchParams, timezone: string): Le
 		categoryId: uncategorized ? undefined : (uuidOrNull(rawCategory) ?? undefined),
 		uncategorized,
 		memberId: uuidOrNull(params.get('member')) ?? undefined,
+		merchantId: uuidOrNull(params.get('merchant')) ?? undefined,
 		accountId: uuidOrNull(params.get('account')) ?? undefined,
 		recurringOnly: params.get('recurring') === '1',
 		from: bounds?.from,

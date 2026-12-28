@@ -54,6 +54,15 @@ struct OutlineButtonStyle: ButtonStyle {
     }
 }
 
+extension String {
+    /// A sign like ✈ draws as a flat black letter unless it's asked for as an emoji.
+    var inColour: String {
+        guard unicodeScalars.count == 1, let u = unicodeScalars.first,
+              u.properties.isEmoji, !u.properties.isEmojiPresentation, !u.isASCII else { return self }
+        return self + "\u{FE0F}"
+    }
+}
+
 /// The rounded tile a ledger row leads with: the category's emoji, or a bag.
 struct CategoryTile: View {
     let emoji: String?
@@ -72,7 +81,7 @@ struct CategoryTile: View {
             )
             .overlay {
                 if let emoji, !emoji.isEmpty {
-                    Text(emoji).font(.system(size: size * 0.46))
+                    Text(emoji.inColour).font(.system(size: size * 0.46))
                 } else {
                     Image(systemName: symbol)
                         .font(.system(size: size * 0.4, weight: .regular))
@@ -107,52 +116,45 @@ extension View {
     /// The paper canvas behind a whole screen.
     func paperBackground() -> some View {
         background(Palette.paper.ignoresSafeArea())
+            // Rows fade under the bar rather than being cut off by it.
+            .scrollEdgeEffectStyle(.soft, for: .top)
     }
 }
 
-/// The statement every money page opens on: an overline, one big figure, a
-/// line of context, and whatever the page draws under it. A faint wash of the
-/// page's colour in the top corner, as the web's HeroCard has.
-struct HeroCard<Content: View>: View {
-    let overline: String
-    var glow: Color = Palette.ink4
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Overline(text: overline)
-            content
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-            shape.fill(Palette.surface)
-                .overlay(
-                    RadialGradient(colors: [glow.opacity(0.16), .clear], center: .topTrailing,
-                                   startRadius: 0, endRadius: 280)
-                        .clipShape(shape))
-                .shadow(color: Palette.ink.opacity(0.06), radius: 14, y: 6)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.hairline))
-    }
-}
-
-/// The hero's big number, in the display face.
-struct HeroFigure: View {
+/// A figure standing alone on the canvas: the currency sign raised, the cents
+/// small and quiet, so the whole units are what's read across a room.
+struct SplitFigure: View {
     let minor: Int
     let currency: String
-    var color: Color = Palette.ink
+    @ScaledMetric(relativeTo: .largeTitle) private var lift: CGFloat = 22
 
     var body: some View {
-        Text(Format.money(minor, currency))
-            .font(Typeface.display(48))
+        Text(figure)
             .monospacedDigit()
-            .foregroundStyle(color)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .contentTransition(.numericText(value: Double(minor)))
-            .padding(.top, 6)
+            .accessibilityLabel(Format.money(minor, currency))
+    }
+
+    /// Styled by what each part is, not by position: "€" may trail, and yen has no cents.
+    private var figure: AttributedString {
+        var s = Format.parts(minor, currency)
+        for run in s.runs {
+            let range = run.range
+            if run.numberSymbol == .currency {
+                s[range].font = Typeface.display(34)
+                s[range].baselineOffset = lift
+                s[range].foregroundColor = Palette.ink
+            } else if run.numberSymbol == .decimalSeparator || run.numberPart == .fraction {
+                s[range].font = Typeface.display(34)
+                s[range].foregroundColor = Palette.ink3
+            } else {
+                s[range].font = Typeface.display(68)
+                s[range].foregroundColor = Palette.ink
+            }
+        }
+        return s
     }
 }
 
@@ -169,32 +171,44 @@ struct Ribbon: View {
 
     var body: some View {
         let shown = parts.filter { $0.minor > 0 }
-        let total = max(1, shown.reduce(0) { $0 + $1.minor })
         GeometryReader { geo in
-            let gaps = CGFloat(max(0, shown.count - 1)) * 2
+            let widths = widths(of: shown, in: geo.size.width - CGFloat(max(0, shown.count - 1)) * 2)
             HStack(spacing: 2) {
-                ForEach(shown) { p in
+                ForEach(Array(zip(shown, widths)), id: \.0.id) { p, width in
                     Capsule()
                         .fill(p.color)
                         .opacity(p.dimmed ? 0.25 : 1)
-                        .frame(width: max(height * 0.6, (geo.size.width - gaps) * CGFloat(p.minor) / CGFloat(total)))
+                        .frame(width: width)
                 }
             }
         }
         .frame(height: height)
         .accessibilityHidden(true)
     }
+
+    /// The smallest parts keep a sliver to be seen by; the rest share what's
+    /// left, so the whole never outgrows its row.
+    private func widths(of parts: [Part], in room: CGFloat) -> [CGFloat] {
+        let total = CGFloat(max(1, parts.reduce(0) { $0 + $1.minor }))
+        let sliver = min(height * 0.6, max(0, room) / CGFloat(max(1, parts.count)))
+        let shares = parts.map { max(0, room) * CGFloat($0.minor) / total }
+        let owed = shares.reduce(0) { $0 + max(0, sliver - $1) }
+        let spare = shares.reduce(0) { $0 + max(0, $1 - sliver) }
+        return shares.map { $0 <= sliver ? sliver : $0 - owed * ($0 - sliver) / max(spare, 1) }
+    }
 }
 
 /// Rows on a raised card, with hairlines between them: the web's `.card`.
 struct CardStack<Content: View>: View {
+    /// Where the hairlines start: level with the rows' words.
+    var inset: CGFloat = 16
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    if i > 0 { Rule().padding(.leading, 72) }
+                    if i > 0 { Rule().padding(.leading, inset) }
                     row
                 }
             }
@@ -252,5 +266,54 @@ struct StateChip: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(filled ? color.opacity(0.14) : Palette.surface2))
+    }
+}
+
+/// A section's heading in the display face, where an overline would be too quiet.
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(Typeface.display(24, relativeTo: .title2))
+            .foregroundStyle(Palette.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The plus beside a section's title: adds to that section. The round button by
+/// the tab bar is only ever a new purchase, so this one stays plain glass.
+struct AddMark: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .frame(width: 30, height: 30)
+    }
+}
+
+extension View {
+    func addStyle(_ label: String) -> some View {
+        buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(label)
+    }
+}
+
+/// What a glass dropdown wears, as on the calendar.
+struct GlassMenuLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+            Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
+        }
+        .font(Typeface.body(15, .semibold))
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 4)
+        .frame(minHeight: 28)
     }
 }

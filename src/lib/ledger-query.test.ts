@@ -19,3 +19,13 @@ describe('ledgerOptsFromUrl: movements', () => {
 		expect(opts(`${bbox}&movements=1`).includeMovements).toBe(false);
 	});
 });
+
+describe('ledgerOptsFromUrl: merchant', () => {
+	const read = (q: string) => ledgerOptsFromUrl(new URLSearchParams(q), 'America/New_York');
+
+	it('takes a uuid and drops anything else', () => {
+		const id = '00000000-0000-4000-8000-000000000001';
+		expect(read(`merchant=${id}`).merchantId).toBe(id);
+		expect(read('merchant=nope').merchantId).toBeUndefined();
+	});
+});

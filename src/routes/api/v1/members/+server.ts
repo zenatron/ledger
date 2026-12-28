@@ -1,7 +1,10 @@
 /**
  * GET — the workspace's people, as Settings → Members lists them: role,
- * status, approval policy, allowance, and (for owners) the open invite codes.
+ * status, approval policy, allowance, and the open invite codes.
  * POST `{ action: 'invite' }` — an owner makes a new invite code.
+ *
+ * A code is all anyone needs to join, so making one or reading one takes the
+ * `admin` scope: a token handed to an assistant can do neither.
  *
  * Changing someone's role or approval rules stays on the web for now: those
  * forms carry more judgement than a phone screen should rush.
@@ -29,7 +32,9 @@ export const GET: RequestHandler = (event) =>
 		const isOwner = ctx.authed.member.role === 'owner';
 		const [members, invites, buckets] = await Promise.all([
 			listMembers(ctx.db, ws.id),
-			isOwner ? listOpenInvites(ctx.db, ws.id, ctx.now) : Promise.resolve([]),
+			isOwner && ctx.authed.scopes.includes('admin')
+				? listOpenInvites(ctx.db, ws.id, ctx.now)
+				: Promise.resolve([]),
 			listBuckets(ctx.db, ws.id, { viewerId: ctx.authed.member.id, now: ctx.now })
 		]);
 		const allowanceOf = new Map(
@@ -66,7 +71,7 @@ export const GET: RequestHandler = (event) =>
 	});
 
 export const POST: RequestHandler = (event) =>
-	api(event, 'write', async (ctx) => {
+	api(event, 'admin', async (ctx) => {
 		const body = (await event.request.json().catch(() => null)) as { action?: unknown } | null;
 		if (body?.action !== 'invite') return apiError(400, 'bad_request', 'Unknown action');
 		if (ctx.authed.member.role !== 'owner') {

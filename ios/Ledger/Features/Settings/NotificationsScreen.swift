@@ -11,6 +11,7 @@ struct NotificationsScreen: View {
     @State private var prefs: NotificationPrefs?
     @State private var systemAllowed: Bool?
     @State private var errorText: String?
+    @State private var rung = 0
 
     var body: some View {
         ScrollView {
@@ -36,15 +37,25 @@ struct NotificationsScreen: View {
                 }
 
                 if let prefs {
-                    Overline(text: "Push to this phone").padding(.bottom, 4)
-                    Rule()
-                    ForEach(prefs.events) { e in
-                        Toggle(e.label, isOn: Binding(get: { e.push }, set: { on in Task { await set(e.id, on) } }))
-                            .font(Typeface.body(17))
-                            .foregroundStyle(Palette.ink)
-                            .tint(accent)
-                            .padding(.vertical, 10)
-                        Rule()
+                    DeskBell(rung: rung, muted: systemAllowed == false)
+                    Text(systemAllowed == false ? "Silent until iOS allows them"
+                         : "\(prefs.events.filter(\.push).count) of \(prefs.events.count) kinds reach this phone")
+                        .font(Typeface.body(15, .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 24)
+
+                    Overline(text: "Push to this phone").padding(.leading, 4).padding(.bottom, 10)
+                    CardStack {
+                        ForEach(prefs.events) { e in
+                            Toggle(e.label, isOn: Binding(get: { e.push }, set: { on in Task { await set(e.id, on) } }))
+                                .font(Typeface.body(17))
+                                .foregroundStyle(Palette.ink)
+                                .tint(accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                        }
                     }
                     Text("The same switches as Push on the web, so they apply to every phone and browser you use.")
                         .font(Typeface.body(13))
@@ -78,6 +89,8 @@ struct NotificationsScreen: View {
         .paperBackground()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
+        // Asked separately: iOS can be slow to answer, and the switches don't depend on it.
+        .task { await checkSystem() }
         .task { await load() }
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await checkSystem() } } }
         .sensoryFeedback(.selection, trigger: prefs?.events.map(\.push))
@@ -90,7 +103,6 @@ struct NotificationsScreen: View {
     }
 
     private func load() async {
-        await checkSystem()
         guard let api = session.api else { return }
         do {
             prefs = try await api.get("notifications")
@@ -106,6 +118,7 @@ struct NotificationsScreen: View {
         // Optimistic: the switch moves now, and moves back if the server says no.
         p.events = p.events.map { $0.id == id ? .init(id: $0.id, label: $0.label, push: on) : $0 }
         prefs = p
+        if on { rung += 1 }
         do {
             let _: ActionOK = try await api.post("notifications", json: PushPref(eventType: id, push: on))
             errorText = nil
@@ -128,6 +141,44 @@ struct NotificationsScreen: View {
             errorText = error.localizedDescription
             await load()
         }
+    }
+}
+
+/// The bell on the desk. Switching something on strikes it; muted by iOS, it
+/// sits grey.
+private struct DeskBell: View {
+    let rung: Int
+    let muted: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var down = false
+    @State private var tilt = 0.0
+
+    var body: some View {
+        Image(down ? "set-bell-down" : "set-bell")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 170, height: 170)
+            .saturation(muted ? 0 : 1)
+            .opacity(muted ? 0.55 : 1)
+            .rotationEffect(.degrees(tilt), anchor: .bottom)
+            .frame(maxWidth: .infinity)
+            .frame(height: 150)
+            .accessibilityHidden(true)
+            .task(id: rung) {
+                guard rung > 0, !muted else { return }
+                down = true
+                Haptics.thud()
+                if !still {
+                    for angle in [-3.0, 2.0, -1.0, 0] {
+                        withAnimation(.easeOut(duration: 0.07)) { tilt = angle }
+                        try? await Task.sleep(for: .milliseconds(70))
+                    }
+                } else {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                down = false
+                tilt = 0
+            }
     }
 }
 

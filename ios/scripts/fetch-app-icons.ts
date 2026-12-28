@@ -1,0 +1,140 @@
+/**
+ * Downloads today's app icon for every service in brands.txt, for the marks
+ * on recurring charges. Run it on the Mac before a build; the phone itself
+ * never asks anyone. The artwork belongs to its owners and this repository is
+ * public, so it lands in a git-ignored catalog; without it the app falls back
+ * to the Simple Icons glyphs that are committed.
+ *
+ *   bun ios/scripts/fetch-app-icons.ts            # what's missing
+ *   bun ios/scripts/fetch-app-icons.ts --refresh  # everything again
+ *
+ * Writes every match to build/app-icons.tsv. Read a new line's seller there: a
+ * name can agree and still be someone else's app ("Fitbit" by MPR Media).
+ */
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import sharp from 'sharp';
+
+type App = { trackId: number; trackName: string; sellerName: string; artworkUrl512: string };
+
+const root = 'ios/Ledger/Resources/AppIcons.xcassets';
+const cache = 'ios/build/app-icons.json';
+const refresh = process.argv.includes('--refresh');
+const norm = (s: string) =>
+	s
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter(Boolean)
+		.join(' ');
+
+const brands = readFileSync('ios/scripts/brands.txt', 'utf8')
+	.split('\n')
+	.filter((l) => l.trim() && !l.startsWith('#'))
+	.map((l) => {
+		const [term, names = '', flags = ''] = l.split('|').map((s) => s.trim());
+		return {
+			term,
+			slug: norm(term).replaceAll(' ', '-'),
+			names: names ? names.split(',').map(norm) : [norm(term)],
+			whole: flags.includes('='),
+			id: /id:(\d+)/.exec(flags)?.[1]
+		};
+	});
+
+mkdirSync('ios/build', { recursive: true });
+const found: Record<string, App | null> =
+	existsSync(cache) && !refresh ? JSON.parse(readFileSync(cache, 'utf8')) : {};
+const key = (b: (typeof brands)[number]) => (b.id ? `id:${b.id}` : b.term);
+
+/** Null once Apple has had enough: about twenty searches a minute, then 403 for a while. */
+async function ask(url: string): Promise<App[] | null> {
+	for (const wait of [5_000, 15_000, 0]) {
+		const r = await fetch(url);
+		if (r.ok) return (await r.json()).results;
+		if (wait) await Bun.sleep(wait);
+	}
+	return null;
+}
+
+// Apps named by id, a hundred to a request.
+const ids = brands.filter((b) => b.id && !found[key(b)]).map((b) => b.id!);
+for (let i = 0; i < ids.length; i += 100) {
+	const url = `https://itunes.apple.com/lookup?country=us&id=${ids.slice(i, i + 100).join()}`;
+	for (const app of (await ask(url)) ?? []) found[`id:${app.trackId}`] = app;
+}
+for (const id of ids) if (!found[`id:${id}`]) console.log(`no app with id ${id}`);
+writeFileSync(cache, JSON.stringify(found));
+
+for (const b of brands) {
+	if (b.id || key(b) in found) continue;
+	const url = `https://itunes.apple.com/search?${new URLSearchParams({ term: b.term, entity: 'software', country: 'us', limit: '5' })}`;
+	const apps = await ask(url);
+	if (!apps) {
+		console.log('Apple is refusing more searches for now. Run this again later for the rest.');
+		break;
+	}
+	const want = norm(b.term);
+	const starts = (a: App) => ` ${norm(a.trackName)} `.startsWith(` ${want} `);
+	// The name must agree: a near miss would put someone else's logo on a bill.
+	found[key(b)] = apps.find((a) => norm(a.trackName) === want) ?? apps.find(starts) ?? null;
+	if (!found[key(b)])
+		console.log(`no match: ${b.term} (saw ${apps.map((a) => a.trackName).join(' / ')})`);
+	writeFileSync(cache, JSON.stringify(found));
+	await Bun.sleep(400);
+}
+
+if (refresh) rmSync(root, { recursive: true, force: true });
+const info = { author: 'xcode', version: 1 };
+mkdirSync(`${root}/AppIcons`, { recursive: true });
+writeFileSync(`${root}/Contents.json`, JSON.stringify({ info }));
+writeFileSync(
+	`${root}/AppIcons/Contents.json`,
+	JSON.stringify({ info, properties: { 'provides-namespace': true } })
+);
+const missing = brands.filter(
+	(b) => found[key(b)] && !existsSync(`${root}/AppIcons/${b.slug}.imageset/icon.jpg`)
+);
+for (let i = 0; i < missing.length; i += 8) {
+	await Promise.all(
+		missing.slice(i, i + 8).map(async (b) => {
+			const r = await fetch(found[key(b)]!.artworkUrl512);
+			if (!r.ok) throw new Error(`${r.status} artwork for ${b.term}`);
+			const dir = `${root}/AppIcons/${b.slug}.imageset`;
+			mkdirSync(dir, { recursive: true });
+			// The largest tile, on a request, is 84 pt: 252 px on a 3x screen.
+			await sharp(await r.arrayBuffer())
+				.resize(252)
+				.jpeg({ quality: 88 })
+				.toFile(`${dir}/icon.jpg`);
+			writeFileSync(
+				`${dir}/Contents.json`,
+				JSON.stringify({ images: [{ filename: 'icon.jpg', idiom: 'universal' }], info })
+			);
+		})
+	);
+}
+
+writeFileSync(
+	'ios/build/app-icons.tsv',
+	brands
+		.map((b) =>
+			[b.term, found[key(b)]?.trackName ?? '-', found[key(b)]?.sellerName ?? '-'].join('\t')
+		)
+		.join('\n')
+);
+
+const rows = brands.flatMap((b) => b.names.map((n) => ({ n, slug: b.slug, whole: b.whole })));
+rows.sort((a, b) => b.n.length - a.n.length || a.n.localeCompare(b.n));
+writeFileSync(
+	'ios/Ledger/Design/AppIconTable.swift',
+	`// Generated by scripts/fetch-app-icons.ts from scripts/brands.txt. Don't edit by hand.
+
+nonisolated extension AppIcon {
+    static let all: [AppIcon] = [
+${rows.map((r) => `        .init(name: "${r.n}", asset: "${r.slug}", whole: ${r.whole}),`).join('\n')}
+    ]
+}
+`
+);
+console.log(
+	`${brands.filter((b) => found[key(b)]).length} of ${brands.length} services, ${rows.length} names`
+);

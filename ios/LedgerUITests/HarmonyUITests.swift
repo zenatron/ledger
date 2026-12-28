@@ -63,6 +63,8 @@ final class HarmonyUITests: XCTestCase {
         let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open Income'")).firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 15))
         open.tap()
-        XCTAssertTrue(app.staticTexts["INCOME · PER MONTH"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Income"].waitForExistence(timeout: 10), "didn't land on Income")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Coming in each month'")).firstMatch
+            .waitForExistence(timeout: 10), "the page didn't load")
     }
 }

@@ -61,6 +61,22 @@ The PDF statement reader is the web's (`src/lib/domain/reconcile/parse-pdf.ts`),
 bundled into `Ledger/Resources/statement-reader.js`. Rebuild it after changing
 the parser: `scripts/statement-reader/build.sh`.
 
+Making or reading an invite code and reading the security log need `admin` too,
+and overturning a denial needs `approve`, like approving does.
+
+## What stays on the phone
+
+- The token is in the Keychain, readable only while the phone is unlocked and
+  never backed up or moved to another phone.
+- Every request goes through `Networking/Net.swift`: no response cache, no
+  cookies, and redirects are followed only on the same server (or from http to
+  https), so the token can't be sent anywhere else.
+- What you last saw is kept for offline use, encrypted while the phone is locked,
+  left out of backups and deleted on sign-out.
+- The app switcher shows a blank page instead of the app.
+- Signing out without a connection can't cancel the token on the server. The app
+  says so, and where to revoke it.
+
 ## Widget and App Group
 
 The widget and the app share an App Group (`group.<bundle id>`) for the server
@@ -78,10 +94,10 @@ address and the last figure, and a Keychain access group
 3. You choose a workspace and confirm. The page hands the app a one-time code
    (two minutes, single use).
 4. The app trades the code and its PKCE verifier for an API token with read,
-   log and approve scopes, and keeps it in the Keychain (this device only).
+   log, approve and admin scopes, and keeps it in the Keychain (this device only).
 
 The token appears under **Settings → API** on the web as "Ledger for iOS · <device>"
-and can be revoked there. Signing out in the app revokes it too.
+and can be revoked there. Signing out in the app revokes it too, if the server can be reached.
 
 ## Push notifications
 
@@ -148,16 +164,47 @@ Ledger/
   Networking/   API client, Keychain, sign-in flow
   Features/     Ledger, Activity, Plan, Income, Purchase, NewPurchase, SignIn, Settings, Shared
   Resources/    fonts (SIL OFL), asset catalog
-scripts/        icon generator, TestFlight upload
+scripts/        icon and brand-mark generators, TestFlight upload
+```
+
+Known services (Netflix, Google One, Spotify…) show their own app icon in Plan,
+the calendar and on requests, matched by name on the phone, so no logo service
+learns what you pay for. The artwork belongs to its owners, so it is downloaded
+on the Mac into a git-ignored catalog rather than committed. Before a build, from
+the repo root:
+
+```bash
+bun ios/scripts/fetch-app-icons.ts
+```
+
+Apple throttles the lookups; if it says so, run it again later and it picks up
+where it stopped. To add a service, add a line to `scripts/brands.txt`. Without
+the artwork the app falls back to the glyphs `scripts/gen-brands.ts` bundles from
+Simple Icons (CC0), then to the category's emoji.
+
+Everything with weight in the app is rendered in Blender by `scripts/render/`, all in
+one studio (`studio.py`: the same metal, walnut, gold and light), and kept in
+`Resources/Objects.xcassets` (the widget's own coins are in `LedgerWidget/Widget.xcassets`).
+Each set has its script: pails, coin stacks, Harmony (a magpie), the desk objects, and
+one apiece for the Ledger, Activity, Plan, Settings and Reconcile screens. Paper, the
+till's drums and the stamps' ink are drawn in SwiftUI, so they stay sharp at any size.
+
+An object has to say something true: a pail's level, a stack's height, the tilt of the
+scale, the sand in the hourglass. One that only decorates doesn't go in. To change one,
+or after adding a colour to the picker (naming a set is much quicker than all of them):
+
+```bash
+uv venv --python 3.13 /tmp/render && uv pip install --python /tmp/render/bin/python bpy
+ios/scripts/render/all.sh /tmp/render/bin/python            # or just: ... pails (see all.sh for the sets)
 ```
 
 Plan, the calendar and Income are served by the web pages' own loads and form
 actions (`src/lib/server/api/web-handlers.ts`), so their figures can't drift
 from the web. Debug builds accept `-LedgerTab 2` (and `-LedgerPlan buckets` or
-`-LedgerPlan calendar`, and `-LedgerSheet newRule|editRule|newBucket`) at launch to open straight onto a screen:
+`-LedgerPlan charges` to scroll there, and `-LedgerSheet newRule|editRule|newBucket`) at launch to open straight onto a screen:
 
 ```bash
-xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan calendar
+xcrun simctl launch <device> sh.pvi.ledger -LedgerTab 2 -LedgerPlan buckets
 ```
 
 ## Roadmap

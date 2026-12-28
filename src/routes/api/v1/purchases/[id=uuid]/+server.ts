@@ -9,6 +9,7 @@
  * routes.
  */
 import { asc, eq } from 'drizzle-orm';
+import { budgetImpact } from '$lib/application/budget-impact';
 import { purchaseImage } from '$lib/db/schema';
 import { listEvents, listPurchases, loadPurchase, memberNames } from '$lib/repo/purchases';
 import { api, apiError, iso, minor, viewScope } from '$lib/server/api/v1';
@@ -30,14 +31,24 @@ export const GET: RequestHandler = (event) =>
 			params: { workspace: ctx.authed.workspace.slug, id },
 			url: event.url
 		});
-		const [events, names, images] = await Promise.all([
+		const ws = ctx.authed.workspace;
+		const [events, names, images, impact] = await Promise.all([
 			listEvents(ctx.db, p.id),
 			memberNames(ctx.db, p.approverMemberIds),
 			ctx.db
 				.select()
 				.from(purchaseImage)
 				.where(eq(purchaseImage.purchaseId, p.id))
-				.orderBy(asc(purchaseImage.position))
+				.orderBy(asc(purchaseImage.position)),
+			// What saying yes would do, while there's still something to decide.
+			p.state === 'pending_approval'
+				? budgetImpact(
+						ctx.db,
+						{ ...scope, timezone: ws.timezone, weekStartDay: ws.weekStartDay },
+						row.categoryId,
+						ctx.now
+					)
+				: null
 		]);
 		const m = (v: { minor: bigint } | null) => (v ? minor(v.minor) : null);
 		return {
@@ -57,6 +68,12 @@ export const GET: RequestHandler = (event) =>
 			bucket: page.purchase.bucket && {
 				name: page.purchase.bucket.name,
 				balanceMinor: minor(page.purchase.bucket.balanceMinor)
+			},
+			budget: impact && {
+				name: impact.name,
+				period: impact.period,
+				budgetMinor: minor(impact.budgetMinor),
+				spentMinor: minor(impact.spentMinor)
 			},
 			clearedAt: iso(p.clearedAt),
 			place: p.place && {
@@ -82,9 +99,19 @@ export const GET: RequestHandler = (event) =>
 		};
 	});
 
+/** Actions that decide on a request, so they need what /approve and /deny need. */
+const DECIDES = new Set(['overrideDenial']);
+
 export const POST: RequestHandler = (event) =>
-	api(event, 'write', (ctx) =>
-		runAction(
+	api(event, 'write', async (ctx) => {
+		const body = (await event.request
+			.clone()
+			.json()
+			.catch(() => null)) as { action?: unknown } | null;
+		if (DECIDES.has(String(body?.action)) && !ctx.authed.scopes.includes('approve')) {
+			return apiError(403, 'forbidden', 'This token lacks the "approve" scope');
+		}
+		return runAction(
 			ctx,
 			event.request,
 			detail.actions,
@@ -107,5 +134,5 @@ export const POST: RequestHandler = (event) =>
 				'removeImage'
 			],
 			{ id: event.params.id }
-		)
-	);
+		);
+	});

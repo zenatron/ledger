@@ -1,9 +1,11 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { makeTestDb, seedWorkspace, type TestDb } from '$lib/repo/_test/harness';
 import { uuidv7 } from '$lib/infra/id/uuidv7';
 import { authenticateToken } from './api-tokens';
 import { cleanDeviceName, issueAppCode, redeemAppCode } from './app-auth';
+
+vi.mock('$lib/server/env', () => ({ getEnv: () => ({}) }));
 
 let h: TestDb | undefined;
 afterEach(async () => {

@@ -66,6 +66,34 @@ nonisolated struct Activity: Decodable, Sendable {
         var id: String { key }
     }
 
+    /// The window before this one, measured over the same stretch: a month
+    /// that's four days old is held against the first four days of the last.
+    struct Comparison: Decodable, Sendable, Hashable {
+        struct Point: Decodable, Sendable, Hashable {
+            let key: String
+            let totalMinor: Int
+        }
+        struct Category: Decodable, Sendable, Hashable {
+            let categoryId: String?
+            let totalMinor: Int
+        }
+        /// Spent in the previous window up to the same point.
+        let prevMinor: Int
+        /// This window is over, so the whole of the previous one is counted.
+        let complete: Bool
+        /// The whole previous window, one point per bar, in order.
+        let points: [Point]
+        /// Up to the same point, like `prevMinor`.
+        let categories: [Category]
+    }
+    struct Shop: Decodable, Sendable, Hashable, Identifiable {
+        let merchantId: String
+        let name: String
+        let totalMinor: Int
+        let count: Int
+        var id: String { merchantId }
+    }
+
     struct Share: Decodable, Sendable, Hashable, Identifiable {
         let memberId: String
         let name: String
@@ -147,9 +175,18 @@ nonisolated struct Activity: Decodable, Sendable {
     let members: [MemberSlice]
     let places: [PlaceSlice]
     let hasPlaces: Bool
+    var comparison: Comparison?
+
+    /// The comparison when it's a fair one: a year whose records only begin in
+    /// its second half would make any other look extravagant.
+    var fairComparison: Comparison? {
+        guard let c = comparison, let first = c.points.firstIndex(where: { $0.totalMinor != 0 }) else { return nil }
+        return meta.period == "year" && first >= c.points.count / 2 ? nil : c
+    }
+    var shops: [Shop] = []
 
     private enum Keys: String, CodingKey {
-        case currency, totalMinor, prevTotalMinor, incomeMinor, budget, budgets, bars, categories, members,
+        case comparison, shops, currency, totalMinor, prevTotalMinor, incomeMinor, budget, budgets, bars, categories, members,
              places, hasPlaces, prevIncomeMinor, savingsMinor, releasedMinor, overdraftMinor, onHandMinor,
              showBudgets, isOwner, budgetMonths, budgetWeeks, scheduledBudgets, allCategories, settlement, lifetime
     }
@@ -180,6 +217,8 @@ nonisolated struct Activity: Decodable, Sendable {
         budgetWeeks = try c.decodeIfPresent([Choice].self, forKey: .budgetWeeks) ?? []
         scheduledBudgets = try c.decodeIfPresent([Scheduled].self, forKey: .scheduledBudgets) ?? []
         allCategories = try c.decodeIfPresent([CategoryChoice].self, forKey: .allCategories) ?? []
+        comparison = try c.decodeIfPresent(Comparison.self, forKey: .comparison)
+        shops = try c.decodeIfPresent([Shop].self, forKey: .shops) ?? []
         settlement = try c.decodeIfPresent(Settlements.self, forKey: .settlement)
         lifetime = try c.decodeIfPresent(Lifetime.self, forKey: .lifetime)
     }

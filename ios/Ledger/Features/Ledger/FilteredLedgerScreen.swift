@@ -17,33 +17,29 @@ struct FilteredLedgerScreen: View {
 
     var body: some View {
         List {
+            // The rows added up, on a slip torn off above them.
+            if loaded && !entries.isEmpty {
+                totalSlip
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+            }
             Section {
                 ForEach(entries) { entry in
                     Group {
                         switch entry {
                         case .purchase(let item):
                             NavigationLink(value: item) {
-                                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, waiting: false)
+                                PurchaseRow(item: item, staleAfterHours: me.workspace.staleAfterHours, place: .list)
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
                             .purchaseContextMenu(item, me: me, actions: .init(show: onShow))
                         case .movement(let m):
-                            MovementRow(movement: m)
+                            MovementRow(movement: m, place: .list)
                         }
                     }
                     .ledgerRowStyle()
                     .onAppear { if entry.id == entries.last?.id { Task { await load(more: true) } } }
-                }
-            } header: {
-                HStack {
-                    Overline(text: filter.subtitle ?? "Purchases")
-                    Spacer()
-                    if loaded {
-                        Text(hasMore ? "\(total) items" : "\(total) \(total == 1 ? "item" : "items") · \(Format.money(sum, me.workspace.currency))")
-                            .font(Typeface.body(14))
-                            .foregroundStyle(Palette.ink3)
-                            .monospacedDigit()
-                    }
                 }
             }
             if loaded && entries.isEmpty {
@@ -65,10 +61,33 @@ struct FilteredLedgerScreen: View {
         .refreshable { await load(more: false) }
     }
 
-    /// Sum of what's loaded so far — the whole slice once paging finishes.
+    private var totalSlip: some View {
+        let items = "\(total) \(total == 1 ? "item" : "items")"
+        return VStack(spacing: 6) {
+            Overline(text: filter.subtitle ?? "Purchases")
+            // Only a whole slice has a sum; until then, just how long it is.
+            if !hasMore {
+                SplitFigure(minor: sum, currency: me.workspace.currency)
+            }
+            Text(hasMore ? items : "spent · \(items)")
+                .font(Typeface.body(14))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink3)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 24)
+        .background(SlipShape(tooth: 7).fill(Palette.surface).shadow(color: .black.opacity(0.12), radius: 8, y: 4))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Money that settled, as the ledger's day totals count it: a request or a
+    /// denial is listed but isn't spent.
     private var sum: Int {
         entries.reduce(0) { acc, e in
-            if case .purchase(let p) = e { return acc + (p.isRefund ? -p.amountMinor : p.amountMinor) }
+            if case .purchase(let p) = e, p.state == .completed || p.state == .refunded { return acc + p.amountMinor }
             return acc
         }
     }

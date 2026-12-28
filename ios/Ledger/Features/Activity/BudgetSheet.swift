@@ -16,6 +16,7 @@ struct BudgetSheet: View {
 
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerAccent) private var accent
 
     @State private var amount = ""
     @State private var categoryId = ""
@@ -33,11 +34,13 @@ struct BudgetSheet: View {
                     MoneyField(amount: $amount, currency: activity.currency, focus: $amountFocused)
                         .padding(.top, 8)
 
-                    Rule().padding(.top, 12)
+                    gauge.padding(.top, 6)
+
+                    Rule().padding(.top, 16)
                     pickerRow("Scope", selection: $categoryId) {
                         Text("Everything").tag("")
                         ForEach(activity.allCategories) { c in
-                            Text([c.icon, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id)
+                            Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id)
                         }
                     }
                     Rule()
@@ -81,7 +84,7 @@ struct BudgetSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .paperBackground()
-            .navigationTitle(preset == nil ? "New Budget" : "Change Budget")
+            .navigationTitle(preset == nil ? "New budget" : "Change budget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -113,13 +116,46 @@ struct BudgetSheet: View {
         .interactiveDismissDisabled(busy)
     }
 
+    /// What's gone out so far in the window being looked at, when it's the
+    /// current one and the same length as the budget.
+    private var spent: Int? {
+        guard activity.meta.nextQuery == nil, activity.meta.period == cadence else { return nil }
+        if categoryId.isEmpty { return activity.budget?.actualMinor ?? activity.totalMinor }
+        return activity.budgets.first { $0.categoryId == categoryId }?.actualMinor
+            ?? activity.categories.first { $0.categoryId == categoryId }?.totalMinor ?? 0
+    }
+
+    /// The tube this budget would be: filling up as the amount is typed.
+    private var gauge: some View {
+        let minor = MoneyField.minor(amount, activity.currency)
+        let color = activity.categories.first { $0.categoryId == categoryId }?.color
+        return VStack(spacing: 6) {
+            CoinGauge(share: minor > 0 ? Double(max(spent ?? 0, 0)) / Double(minor) : 0,
+                      color: color.map { Palette.tint($0) } ?? accent)
+            if let spent {
+                let so = "\(Format.money(spent, activity.currency)) spent so far this \(cadence)"
+                Text(minor <= 0 ? so : spent > minor
+                     ? "\(so), \(Format.money(spent - minor, activity.currency)) over"
+                     : "\(so), \(Format.money(minor - spent, activity.currency)) left")
+                    .font(Typeface.body(14, relativeTo: .subheadline))
+                    .monospacedDigit()
+                    .foregroundStyle(minor > 0 && spent > minor ? Palette.deny : Palette.ink3)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     private var canSave: Bool { MoneyField.isPositive(amount) }
 
     private func pickerRow<C: View>(_ title: String, selection: Binding<String>, @ViewBuilder content: () -> C) -> some View {
         HStack {
             Text(title).foregroundStyle(Palette.ink3)
             Spacer()
-            Picker(title, selection: selection, content: content).tint(Palette.ink)
+            Picker(title, selection: selection, content: content)
+                .tint(Palette.ink)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the menu's label can't grow taller
         }
         .font(Typeface.body(17))
         .padding(.vertical, 6)

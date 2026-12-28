@@ -428,37 +428,32 @@ export function parse(input: string, now: Date = new Date(), zone?: string): Par
 	// real categories by the execute endpoint, not here — typing shouldn't have
 	// to spell a category the way the settings page writes it.
 	{
-		const budgetMatch =
-			lower.match(
-				/\b(?:set|make|put|cap)\s+(?:the\s+|a\s+|our\s+)?(.{1,40}?)\s+budget\s+(?:to|at|of)\s+\$?(\d+(?:\.\d{1,2})?)\s*(\/mo|per\s+month|monthly|a\s+month|\/wk|per\s+week|weekly|a\s+week)?/
-			) ??
-			lower.match(
-				/\bbudget\s+\$?(\d+(?:\.\d{1,2})?)\s*(\/mo|per\s+month|monthly|a\s+month|\/wk|per\s+week|weekly|a\s+week)?\s+for\s+(.{1,40}?)(?:\s*$|\?)/
-			) ??
-			lower.match(
-				/\b(?:cap|set)\s+(everything|overall|everything\s+budget)\s+(?:to|at)\s+\$?(\d+(?:\.\d{1,2})?)\s*(\/mo|per\s+month|monthly|a\s+month|\/wk|per\s+week|weekly|a\s+week)?/
-			);
-		if (budgetMatch) {
-			// The three patterns capture in different orders; normalize.
-			const isBudgetFirst = /^budget/.test(budgetMatch[0]);
-			const isCapEverything = /^(?:cap|set)\s+(everything|overall)/.test(budgetMatch[0]);
-			const amountStr = isBudgetFirst ? budgetMatch[1] : budgetMatch[2];
-			const cadence = (isBudgetFirst ? budgetMatch[2] : budgetMatch[3]) ?? '';
-			const amount = parseFloat(amountStr);
-			if (Number.isFinite(amount)) {
-				let category = (
-					isBudgetFirst ? budgetMatch[3] : isCapEverything ? 'everything' : budgetMatch[1]
-				)
-					.replace(/\b(?:the|my|our|monthly|weekly)\b/g, '')
-					.trim();
-				if (!category || /^(?:month|week)$/.test(category)) category = 'everything';
-				return {
-					intent: 'set_budget',
-					category,
-					amount,
-					period: /wk|week/.test(cadence) ? 'week' : 'month'
-				};
-			}
+		const amount = String.raw`\$?(?<amount>\d+(?:\.\d{1,2})?)`;
+		const cadence = String.raw`(?:\s*(?<cadence>\/mo|per\s+month|monthly|a\s+month|\/wk|per\s+week|weekly|a\s+week))?`;
+		const tail = String.raw`(?<category>.{1,40}?)(?:\s*$|\?)`;
+		const patterns = [
+			// "set a budget of 400 for groceries": the category follows. Tried first,
+			// or the article before "budget" would be taken for one.
+			String.raw`\bbudget\s+(?:(?:of|to|at)\s+)?${amount}${cadence}\s+for\s+${tail}`,
+			String.raw`${amount}${cadence}\s+budget\s+for\s+${tail}`,
+			String.raw`\bbudget\s+for\s+(?<category>.{1,40}?)\s+(?:of|to|at)\s+${amount}${cadence}`,
+			String.raw`\b(?:set|make|put|cap)\s+(?<category>.{1,40}?)\s+budget\s+(?:to|at|of)\s+${amount}${cadence}`,
+			String.raw`\b(?:cap|set)\s+(?<category>everything|overall)\s+(?:to|at)\s+${amount}${cadence}`
+		];
+		const groups = patterns.map((p) => lower.match(new RegExp(p))?.groups).find(Boolean);
+		if (groups) {
+			// A cadence may also sit with the budget: "set a weekly food budget to 100".
+			const weekly = /wk|week/.test(groups.cadence ?? '') || /\bweekly\b/.test(lower);
+			const category = groups.category
+				.replace(/\b(?:a|an|the|my|our|this|new|monthly|weekly|month|week)\b/g, '')
+				.replace(/\s+/g, ' ')
+				.trim();
+			return {
+				intent: 'set_budget',
+				category: category || 'everything',
+				amount: parseFloat(groups.amount),
+				period: weekly ? 'week' : 'month'
+			};
 		}
 	}
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { makeTestDb, seedWorkspace, type TestDb } from '$lib/repo/_test/harness';
-import { periodTotal, categoryBreakdown } from '$lib/repo/analytics';
+import { periodTotal, categoryBreakdown, merchantBreakdown } from '$lib/repo/analytics';
 import { monthPeriod } from '$lib/domain/analytics/period';
 import { calDateInZone } from '$lib/domain/time/zoned';
 
@@ -95,5 +95,47 @@ describe('analytics refund netting', () => {
 		const byCat = await categoryBreakdown(h.db, scope, period, NOW);
 		const groceries = byCat.find((c) => c.name === 'Groceries');
 		expect(groceries?.totalMinor).toBe(2500n);
+	});
+});
+
+describe('merchantBreakdown', () => {
+	it('nets refunds, counts only purchases, drops emptied shops and hides sealed ones', async () => {
+		h = await makeTestDb();
+		const ws = await seedWorkspace(h.db);
+		const bob = await ws.addMember({ display: 'Bob' });
+		const grocer = await ws.addMerchant({ name: 'Grocer' });
+		const returned = await ws.addMerchant({ name: 'Returned' });
+		const jeweller = await ws.addMerchant({ name: 'Jeweller' });
+		const buy = { completedAt: IN_MONTH, amountMinor: 1000n };
+
+		const bought = await ws.addPurchase({ ...buy, merchantId: grocer });
+		await ws.addPurchase({
+			...buy,
+			merchantId: grocer,
+			amountMinor: -300n,
+			state: 'refunded',
+			parentPurchaseId: bought
+		});
+		const back = await ws.addPurchase({ ...buy, merchantId: returned, state: 'refunded' });
+		await ws.addPurchase({
+			...buy,
+			merchantId: returned,
+			amountMinor: -1000n,
+			state: 'refunded',
+			parentPurchaseId: back
+		});
+		await ws.addPurchase({
+			...buy,
+			merchantId: jeweller,
+			sealedFromMemberIds: [bob],
+			sealedUntil: new Date('2026-12-25T00:00:00Z')
+		});
+		await ws.addPurchase(buy);
+
+		const scope = { workspaceId: ws.workspaceId, viewerId: bob, timezone: ws.timezone };
+		const period = monthPeriod(calDateInZone(NOW, ws.timezone));
+		expect(await merchantBreakdown(h.db, scope, period, NOW)).toEqual([
+			{ merchantId: grocer, name: 'Grocer', totalMinor: 700n, count: 1 }
+		]);
 	});
 });

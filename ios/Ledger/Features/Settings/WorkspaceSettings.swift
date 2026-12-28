@@ -8,6 +8,8 @@ import SwiftUI
 struct MembersScreen: View {
     @Environment(Session.self) private var session
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var page: MembersPage?
     @State private var errorText: String?
     @State private var inviting = false
@@ -16,19 +18,13 @@ struct MembersScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 28) {
                 if let p = page {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         SectionHeader(title: "People", count: p.members.count)
-                        CardStack {
-                            ForEach(p.members) { m in
-                                Button { if p.isOwner { editing = m.id } } label: { memberRow(m, p) }
-                                    .buttonStyle(RowPressStyle())
-                                    .disabled(!p.isOwner)
-                            }
-                        }
+                        badges(p)
                         if p.isOwner {
-                            Text("Tap someone to change their role, their access, or what needs approval.")
+                            Text("Tap a badge to change their role, their access, or what needs approval.")
                                 .font(Typeface.body(13))
                                 .foregroundStyle(Palette.ink3)
                                 .padding(.horizontal, 4)
@@ -53,33 +49,40 @@ struct MembersScreen: View {
         .refreshable { await load() }
     }
 
-    private func memberRow(_ m: MembersPage.Member, _ p: MembersPage) -> some View {
-        HStack(spacing: 14) {
-            Circle()
-                .fill(accent.opacity(0.16))
-                .overlay(Text(String(m.displayName.prefix(1)).uppercased()).font(Typeface.display(17)).foregroundStyle(accent))
-                .frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(m.displayName + (m.id == p.viewerMemberId ? " (you)" : ""))
-                        .font(Typeface.body(17))
-                        .foregroundStyle(Palette.ink)
-                    StateChip(text: m.role.capitalized, color: m.role == "owner" ? accent : Palette.ink3, filled: m.role == "owner")
-                    if m.status != "active" { StateChip(text: m.status.capitalized) }
-                }
-                Text(policy(m, p.currency)).font(Typeface.body(14)).foregroundStyle(Palette.ink3)
-                if let a = m.allowance {
-                    Text("Allowance: \(Format.money(a.amountMinor, p.currency)) · \(a.cadence.lowercased()) · \(Format.money(a.balanceMinor, p.currency)) left")
-                        .font(Typeface.body(13))
-                        .foregroundStyle(Palette.ink3)
+    /// Everyone's badge, two to a row, or one when the type is very large.
+    private func badges(_ p: MembersPage) -> some View {
+        let across = textSize.isAccessibilitySize ? 1 : 2
+        return Grid(horizontalSpacing: 12, verticalSpacing: 14) {
+            ForEach(Array(stride(from: 0, to: p.members.count, by: across)), id: \.self) { i in
+                GridRow {
+                    ForEach(p.members[i..<min(i + across, p.members.count)]) { m in
+                        Button { editing = m.id } label: { badge(m, p) }
+                            .buttonStyle(LiftStyle())
+                            .disabled(!p.isOwner)
+                    }
+                    // An odd one out keeps its width.
+                    if across == 2 && i + 1 == p.members.count { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                 }
             }
-            Spacer()
-            if p.isOwner { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink4) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
+    }
+
+    private func badge(_ m: MembersPage.Member, _ p: MembersPage) -> some View {
+        let owner = m.role == "owner"
+        let off = m.status != "active"
+        return NameBadge(name: m.displayName + (m.id == p.viewerMemberId ? " (you)" : ""),
+                         role: m.role.capitalized, band: owner ? accent : Palette.ink2) {
+            Text(policy(m, p.currency))
+                .font(Typeface.body(15, .medium))
+                .foregroundStyle(Palette.ink)
+            if let a = m.allowance {
+                Text("Allowance: \(Format.money(a.amountMinor, p.currency)) · \(a.cadence.lowercased()) · \(Format.money(a.balanceMinor, p.currency)) left")
+                    .font(Typeface.body(13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink3)
+            }
+            if off { RubberStamp(text: m.status == "disabled" ? "Access off" : m.status.capitalized) }
+        }
     }
 
     private func policy(_ m: MembersPage.Member, _ currency: String) -> String {
@@ -101,6 +104,7 @@ struct MembersScreen: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .frame(minHeight: 44)
                 .padding(.trailing, p.invites.isEmpty ? 0 : 8)
             }
             if p.invites.isEmpty {
@@ -109,31 +113,14 @@ struct MembersScreen: View {
                     .foregroundStyle(Palette.ink3)
                     .padding(.horizontal, 4)
             } else {
-                CardStack {
-                    ForEach(p.invites, id: \.code) { i in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(i.code)
-                                    .font(.system(size: 20, weight: .semibold, design: .monospaced))
-                                    .tracking(2)
-                                    .foregroundStyle(i.code == newCode ? accent : Palette.ink)
-                                    .textSelection(.enabled)
-                                if let at = i.expiresAt {
-                                    Text("Expires \(Format.day(at))").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
-                                }
-                            }
-                            Spacer()
-                            ShareLink(item: "Join our Ledger with the code \(i.code)") {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .accessibilityLabel("Share code")
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                    }
+                ForEach(p.invites, id: \.code) { i in
+                    InviteTicket(code: i.code, household: session.me?.workspace.name,
+                                 expires: i.expiresAt, fresh: i.code == newCode)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
         }
+        .animation(still ? nil : .easeOut(duration: 0.3), value: p.invites.map(\.code))
     }
 
     private func load() async {
@@ -194,6 +181,7 @@ nonisolated struct MembersPage: Decodable, Sendable {
 
 struct CategoriesScreen: View {
     @Environment(Session.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.ledgerAccent) private var accent
     @State private var page: CategoriesPage?
     @State private var errorText: String?
@@ -211,6 +199,7 @@ struct CategoriesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if let p = page {
+                    let most = max(1, (p.custom + p.builtIn).map(\.purchases).max() ?? 1)
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Custom", count: p.custom.count)
                         if p.custom.isEmpty {
@@ -219,13 +208,16 @@ struct CategoriesScreen: View {
                                 .foregroundStyle(Palette.ink3)
                                 .padding(.horizontal, 4)
                         } else {
-                            CardStack { ForEach(p.custom) { row($0, editable: p.isOwner) } }
+                            dividers(p.custom, most: most, editable: p.isOwner)
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Built-in", count: p.builtIn.count)
-                        CardStack { ForEach(p.builtIn) { row($0, editable: false) } }
+                        dividers(p.builtIn, most: most, editable: false)
                     }
+                    Text("The thicker the stack, the more purchases are filed there.")
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Palette.ink3)
                     if !p.isOwner {
                         Text("Only an owner can add or change categories.")
                             .font(Typeface.body(13))
@@ -255,7 +247,8 @@ struct CategoriesScreen: View {
         }
         .task { await load() }
         .sheet(item: $editing) { e in
-            CategorySheet(edit: e) { name, icon in
+            let all = (page?.custom ?? []) + (page?.builtIn ?? [])
+            CategorySheet(edit: e, most: max(1, all.map(\.purchases).max() ?? 1)) { name, icon in
                 editing?.name = name
                 editing?.icon = icon
                 return await save()
@@ -270,16 +263,20 @@ struct CategoriesScreen: View {
         }
     }
 
-    private func row(_ c: CategoriesPage.Category, editable: Bool) -> some View {
-        HStack(spacing: 14) {
-            Text(c.icon ?? "•").font(.system(size: 22)).frame(width: 32)
-            Text(c.name).font(Typeface.body(17)).foregroundStyle(Palette.ink)
-            Spacer()
-            Text("\(c.purchases)").font(Typeface.body(15)).monospacedDigit().foregroundStyle(Palette.ink3)
+    private func dividers(_ list: [CategoriesPage.Category], most: Int, editable: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .bottom),
+                                 count: textSize.isAccessibilitySize ? 1 : 2), spacing: 14) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, c in
+                divider(c, tab: [.leading, .center, .trailing][i % 3], most: most, editable: editable)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
+    }
+
+    private func divider(_ c: CategoriesPage.Category, tab: HorizontalAlignment, most: Int, editable: Bool) -> some View {
+        CategoryDivider(icon: c.icon ?? "•", name: c.name,
+                        count: c.purchases == 1 ? "1 purchase" : "\(c.purchases) purchases",
+                        cards: CategoryDivider.cards(c.purchases, of: most),
+                        tab: tab)
         .contextMenu {
             if editable {
                 Button { editing = CategoryEdit(category: c, name: c.name, icon: c.icon ?? "") } label: {
@@ -335,9 +332,61 @@ struct CategoriesScreen: View {
     }
 }
 
+/// An index divider, with the cards filed behind it showing as its thickness.
+private struct CategoryDivider: View {
+    let icon: String
+    let name: String
+    let count: String
+    let cards: Int
+    var tab: HorizontalAlignment = .leading
+
+    /// Up to nine cards, against the fullest category.
+    static func cards(_ purchases: Int, of most: Int) -> Int {
+        purchases == 0 ? 0 : max(1, Int((Double(purchases) / Double(most) * 9).rounded()))
+    }
+
+    var body: some View {
+        let face = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(alignment: tab, spacing: 0) {
+            Text(icon.inColour)
+                .font(.system(size: 22))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(minWidth: 24, minHeight: 27)
+                .padding(.horizontal, 14)
+                .padding(.top, 5)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Stock.manila))
+                .padding(.horizontal, 8)
+            VStack(spacing: 2) {
+                Text(name).font(Typeface.body(17, .medium)).foregroundStyle(Stock.ink).lineLimit(2)
+                Text(count).font(Typeface.body(13)).monospacedDigit().foregroundStyle(Stock.faint)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(face.fill(Stock.manila))
+        }
+        .background(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                ForEach((0..<cards).reversed(), id: \.self) { k in
+                    face.fill(Palette.dynamic(0xFBF6EA, 0xC9BFA9))
+                        .overlay(face.strokeBorder(Color.black.opacity(0.22), lineWidth: 0.7))
+                        .frame(height: 30)
+                        .offset(y: CGFloat(k + 1) * 3.5)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .shadow(color: .black.opacity(0.1), radius: 4, y: 3)
+        .padding(.bottom, CGFloat(cards) * 3.5)
+        .contentShape(Rectangle())
+    }
+}
+
 /// An emoji and a name: a new category, or a custom one renamed.
 private struct CategorySheet: View {
     let edit: CategoriesScreen.CategoryEdit
+    let most: Int
     /// Saves; returns the server's refusal, if any.
     let onSave: (String, String) async -> String?
 
@@ -348,34 +397,47 @@ private struct CategorySheet: View {
     @State private var errorText: String?
     @FocusState private var focus: Bool
 
+    private var filed: Int { edit.category?.purchases ?? 0 }
+
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
-                    TextField("🙂", text: $icon)
-                        .font(.system(size: 34))
-                        .multilineTextAlignment(.center)
-                        .frame(width: 64, height: 64)
-                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface2))
-                        .onChange(of: icon) { _, v in if v.count > 1 { icon = String(v.suffix(1)) } }
-                        .accessibilityLabel("Emoji")
-                    TextField("Name", text: $name)
-                        .font(Typeface.body(22, .medium))
-                        .foregroundStyle(Palette.ink)
-                        .focused($focus)
-                        .submitLabel(.done)
-                        .onSubmit { Task { await save() } }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // The divider being made, as it will sit in the drawer.
+                    CategoryDivider(icon: icon, name: name.isEmpty ? "Name" : name,
+                                    count: filed == 1 ? "1 purchase" : "\(filed) purchases",
+                                    cards: CategoryDivider.cards(filed, of: most), tab: .center)
+                        .frame(maxWidth: 220)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 24)
+                        .accessibilityHidden(true)
+                    HStack(spacing: 14) {
+                        TextField("🙂", text: $icon)
+                            .font(.system(size: 30))
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 60, height: 60)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
+                            .onChange(of: icon) { _, v in
+                                let c = String(v.suffix(1)).inColour
+                                // By scalars: "✈" and "✈️" compare as different strings but one character.
+                                if c.unicodeScalars.count != v.unicodeScalars.count { icon = c }
+                            }
+                            .accessibilityLabel("Emoji")
+                        LineField(placeholder: "Name", text: $name, large: true)
+                            .focused($focus)
+                            .onSubmit { Task { await save() } }
+                    }
+                    Text("It's available everywhere straight away: the new purchase form, budgets, Activity.")
+                        .font(Typeface.body(13))
+                        .foregroundStyle(Palette.ink3)
+                        .padding(.top, 14)
+                    if let errorText {
+                        Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny).padding(.top, 12)
+                    }
                 }
-                Text("It's available everywhere straight away: the new purchase form, budgets, Activity.")
-                    .font(Typeface.body(13))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 14)
-                if let errorText {
-                    Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny).padding(.top, 12)
-                }
-                Spacer()
+                .padding(20)
             }
-            .padding(20)
             .paperBackground()
             .navigationTitle(edit.category == nil ? "New category" : "Edit category")
             .navigationBarTitleDisplayMode(.inline)
@@ -389,11 +451,11 @@ private struct CategorySheet: View {
             }
             .onAppear {
                 name = edit.name
-                icon = edit.icon
+                icon = edit.icon.inColour
                 focus = true
             }
         }
-        .presentationDetents([.height(260)])
+        .presentationDetents([.height(400), .large])
     }
 
     private func save() async {
@@ -415,80 +477,6 @@ nonisolated struct CategoriesPage: Decodable, Sendable {
     let isOwner: Bool
 }
 
-// MARK: security log
-
-struct SecurityLogScreen: View {
-    @Environment(Session.self) private var session
-    @State private var events: [SecurityEvent]?
-    @State private var errorText: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if let events {
-                    if events.isEmpty {
-                        Text("Nothing logged yet.").font(Typeface.body(15)).foregroundStyle(Palette.ink3)
-                    } else {
-                        CardStack {
-                            ForEach(events) { e in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(e.text).font(Typeface.body(15)).foregroundStyle(Palette.ink)
-                                        Spacer(minLength: 8)
-                                        Text(e.at.formatted(.relative(presentation: .named)))
-                                            .font(Typeface.body(12))
-                                            .foregroundStyle(Palette.ink3)
-                                    }
-                                    Text([e.device, e.ip].compactMap { $0 }.joined(separator: " · "))
-                                        .font(Typeface.body(13))
-                                        .foregroundStyle(e.mismatch ? Palette.pending : Palette.ink3)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                            }
-                        }
-                    }
-                } else if let errorText {
-                    Text(errorText).font(Typeface.body(16)).foregroundStyle(Palette.ink3)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                }
-            }
-            .padding(20)
-        }
-        .paperBackground()
-        .navigationTitle("Security log")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    private func load() async {
-        guard let api = session.api else { return }
-        do {
-            let p: SecurityLogPage = try await api.get("security")
-            events = p.events
-        } catch {
-            session.handle(error)
-            errorText = error.localizedDescription
-        }
-    }
-}
-
-nonisolated struct SecurityLogPage: Decodable, Sendable {
-    let events: [SecurityEvent]
-}
-
-nonisolated struct SecurityEvent: Decodable, Sendable, Identifiable {
-    let id: String
-    let at: Date
-    let action: String
-    let text: String
-    let device: String?
-    let mismatch: Bool
-    let ip: String?
-}
-
 // MARK: appearance
 
 /// The phone's own theme (system, light or dark), and, for owners, the
@@ -496,14 +484,19 @@ nonisolated struct SecurityEvent: Decodable, Sendable, Identifiable {
 struct AppearanceScreen: View {
     let me: Me
     @Environment(Session.self) private var session
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(AppTheme.key) private var theme = AppTheme.system.rawValue
     @State private var accentHex: String?
     @State private var errorText: String?
 
+    private var chosen: String { (accentHex ?? me.workspace.accent).uppercased() }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Overline(text: "Theme").padding(.bottom, 10)
+                lamp
                 Picker("Theme", selection: $theme) {
                     ForEach(AppTheme.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
@@ -513,13 +506,9 @@ struct AppearanceScreen: View {
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 8)
 
-                Overline(text: "Workspace accent").padding(.top, 28).padding(.bottom, 12)
+                Overline(text: "Workspace accent").padding(.top, 32).padding(.bottom, 12)
                 if me.member.role == "owner" {
-                    ColorSwatches(hex: Binding(get: { accentHex ?? me.workspace.accent }, set: { new in
-                        guard let new else { return }
-                        accentHex = new
-                        Task { await setAccent(new) }
-                    }))
+                    tins
                     Text("Everyone in \(me.workspace.name) sees it, on the web and here.")
                         .font(Typeface.body(13))
                         .foregroundStyle(Palette.ink3)
@@ -537,6 +526,68 @@ struct AppearanceScreen: View {
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: theme)
+        .sensoryFeedback(.selection, trigger: accentHex)
+    }
+
+    /// Lit by day, out by night: it follows what the screen is actually doing.
+    /// A tap pulls its chain.
+    private var lamp: some View {
+        let lit = scheme == .light
+        return ZStack {
+            // The pool of light it throws.
+            Ellipse()
+                .fill(RadialGradient(colors: [Color(red: 1, green: 0.76, blue: 0.3).opacity(0.55), .clear],
+                                     center: .center, startRadius: 0, endRadius: 130))
+                .frame(width: 300, height: 130)
+                .offset(y: 54)
+                .opacity(lit ? 1 : 0)
+            Image(lit ? "set-lamp-on" : "set-lamp-off")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 210, height: 210)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 200)
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { theme = (lit ? AppTheme.dark : .light).rawValue }
+        .animation(still ? nil : .easeOut(duration: 0.2), value: lit)
+        .accessibilityHidden(true)
+    }
+
+    /// The accents as tins of paint; the brush lies across the one in use.
+    private var tins: some View {
+        let across = textSize.isAccessibilitySize ? 3 : 5
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: across), spacing: 8) {
+            ForEach(Array(ColorSwatches.accents.enumerated()), id: \.offset) { i, c in
+                let on = chosen == c
+                Button {
+                    guard !on else { return }
+                    accentHex = c
+                    Task { await setAccent(c) }
+                } label: {
+                    VStack(spacing: 0) {
+                        Image("set-tin-\(c.dropFirst())\(on ? "-on" : "")")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 64)
+                        Text(ColorSwatches.names[i])
+                            .font(Typeface.body(11, on ? .bold : .regular, relativeTo: .caption2))
+                            .foregroundStyle(on ? Palette.ink : Palette.ink3)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(on ? Palette.surfaceHi : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(LiftStyle())
+                .accessibilityLabel(ColorSwatches.names[i])
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 
     private func setAccent(_ hex: String) async {

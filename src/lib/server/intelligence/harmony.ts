@@ -440,7 +440,8 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 				const needle = proposal.category.toLowerCase();
 				const hit =
 					cats.find((c) => c.name.toLowerCase() === needle) ??
-					cats.find((c) => c.name.toLowerCase().includes(needle));
+					// The start of a word, not any letters inside one: "a" is not Entertainment.
+					cats.find((c) => ` ${c.name.toLowerCase()}`.includes(` ${needle}`));
 				if (!hit) {
 					return {
 						intent: 'set_budget',
@@ -465,7 +466,7 @@ export async function execute(who: HarmonyWho, body: unknown): Promise<Record<st
 			});
 			return {
 				intent: 'set_budget',
-				answer: `${proposal.period === 'week' ? 'Weekly' : 'Monthly'} budget for ${categoryName} set to ${amount.format()}, from ${from}.`,
+				answer: `${proposal.period === 'week' ? 'Weekly' : 'Monthly'} budget for ${categoryName} set to ${amount.format()}, from this ${proposal.period}.`,
 				target: 'analytics'
 			};
 		}

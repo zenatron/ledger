@@ -14,7 +14,8 @@ final class LedgerSearchUITests: XCTestCase {
         field.tap()
         field.typeText("gro")
 
-        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Groceries'")).firstMatch
+        // Ends with: the rows behind say their category too, but end with an amount.
+        let suggestion = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Groceries'")).firstMatch
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5), "no Groceries suggestion")
         suggestion.tap()
 

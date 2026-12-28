@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { enhance } from '$app/forms';
 	import { Smartphone } from '@lucide/svelte';
 	let { data, form } = $props();
 	let chosen = $state(
@@ -9,6 +10,15 @@
 				data.workspaces[0]?.slug
 		)
 	);
+	// A post sent while the page is still starting up can be dropped by WebKit,
+	// after the server has spent a code on it. So the button waits for the page,
+	// and the post doesn't leave it.
+	let ready = $state(false);
+	let busy = $state(false);
+	let refused = $state(false);
+	onMount(() => {
+		ready = true;
+	});
 	// After confirming, hand the code to the app. A plain navigation to the
 	// custom scheme, which the system sign-in sheet intercepts and closes.
 	$effect(() => {
@@ -34,7 +44,21 @@
 			<a href={form.openApp} class="btn btn-accent mt-8 w-full">Open the app</a>
 		</div>
 	{:else}
-		<form method="POST" class="w-full max-w-sm">
+		<form
+			method="POST"
+			class="w-full max-w-sm"
+			use:enhance={() => {
+				busy = true;
+				refused = false;
+				return async ({ result, update }) => {
+					// Turned away before the action ran (too many attempts), or no network.
+					if (result.type === 'success' || result.type === 'failure' || result.type === 'redirect')
+						await update({ reset: false });
+					else refused = true;
+					busy = false;
+				};
+			}}
+		>
 			<div
 				class="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl"
 				style="background: var(--surface)"
@@ -66,6 +90,9 @@
 						</label>
 					{/each}
 				</div>
+				{#if refused}<p class="mt-3 text-[14px]" style="color: var(--deny)">
+						That didn't go through. Wait a minute and try again.
+					</p>{/if}
 				{#if form?.message}<p class="mt-3 text-[14px]" style="color: var(--deny)">
 						{form.message}
 					</p>{/if}
@@ -75,7 +102,9 @@
 				<input type="hidden" name="redirect_uri" value="ledger://auth" />
 				<input type="hidden" name="state" value={data.state} />
 				<input type="hidden" name="device" value={data.device} />
-				<button type="submit" class="btn btn-accent mt-8 w-full">Continue to the app</button>
+				<button type="submit" class="btn btn-accent mt-8 w-full" disabled={!ready || busy}
+					>Continue to the app</button
+				>
 			{/if}
 		</form>
 	{/if}

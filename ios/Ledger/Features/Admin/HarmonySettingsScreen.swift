@@ -35,6 +35,8 @@ struct HarmonySettingsScreen: View {
     @ViewBuilder
     private func content(_ p: HarmonySettingsPage) -> some View {
         VStack(alignment: .leading, spacing: 24) {
+            bird(on: p.config.mode != "off")
+
             group("Safe to Spend", "How you read the headline. Yours alone: nobody else's setting changes.") {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker("Show it", selection: Binding(get: { p.safeToSpendDisplay }, set: { v in Task { await setDisplay(v) } })) {
@@ -73,6 +75,25 @@ struct HarmonySettingsScreen: View {
                 Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny)
             }
         }
+    }
+
+    /// Awake when a model is helping, asleep when it isn't, as saved.
+    private func bird(on: Bool) -> some View {
+        VStack(spacing: 4) {
+            HarmonyBird(mood: on ? .idle : .asleep)
+                .id(on)
+                .frame(width: 170, height: 170)
+                .padding(.top, -20)
+            Text(on ? "AI assistance is on" : "AI assistance is off")
+                .font(Typeface.display(22, relativeTo: .title3))
+                .foregroundStyle(Palette.ink)
+            Text(on ? "A model helps with the fuzzy parts." : "Harmony still answers, from your own figures.")
+                .font(Typeface.body(14))
+                .foregroundStyle(Palette.ink3)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func modelForm(_ p: HarmonySettingsPage) -> some View {

@@ -70,7 +70,7 @@ struct Provider: TimelineProvider {
         var req = URLRequest(url: base.appending(path: "api/v1/safe-to-spend"), timeoutInterval: 15)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
+        guard let (data, response) = try? await Net.session.data(for: req),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let w = try? JSONDecoder().decode(Wire.self, from: data) else { return nil }
         var cal = Calendar(identifier: .gregorian)
@@ -113,7 +113,7 @@ struct SafeToSpendView: View {
     private var accent: Color { Palette.accent(hex: entry.snapshot?.accent ?? "#C9700A") }
 
     private var amount: String {
-        guard let s = entry.snapshot else { return "—" }
+        guard let s = entry.snapshot else { return "Sign in" }
         if entry.hidden { return "\(symbol(s.currency))••••" }
         return Self.money(s.freeMinor, s.currency)
     }
@@ -144,20 +144,48 @@ struct SafeToSpendView: View {
     private var background: some View {
         if family == .systemSmall || family == .systemMedium {
             ZStack {
-                Palette.surface
-                RadialGradient(colors: [accent.opacity(0.18), .clear], center: .topTrailing, startRadius: 0, endRadius: 220)
+                Palette.paper
+                // The studio's key light, falling from the top left.
+                LinearGradient(colors: [Palette.surface, Palette.surface.opacity(0)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [accent.opacity(0.14), .clear], center: .topTrailing, startRadius: 0, endRadius: 200)
             }
         } else {
             Color.clear
         }
     }
 
-    private var mark: some View {
-        let name = entry.snapshot?.workspaceName ?? "Ledger"
-        return RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(accent)
-            .overlay(Text(String(name.prefix(1)).uppercased()).font(Typeface.display(13)).foregroundStyle(.white))
-            .frame(width: 22, height: 22)
+    /// What's in the dish says how the month stands: plenty, a little, or
+    /// nothing. Behind Face ID it's a sealed envelope instead.
+    @ViewBuilder
+    private var object: some View {
+        if let s = entry.snapshot {
+            let (name, says) = entry.hidden ? ("envelope-sealed", "Hidden behind Face ID")
+                : s.status == "over" ? ("coins-over", "Over for the month")
+                : s.status == "tight" ? ("coins-tight", "Running tight")
+                : ("coins-clear", "On track")
+            Image(name)
+                .resizable()
+                .widgetAccentedRenderingMode(.desaturated)
+                .scaledToFit()
+                .accessibilityLabel(says)
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("SAFE TO SPEND")
+                .font(Typeface.body(10, .semibold, relativeTo: .caption2))
+                .tracking(1.4)
+                .foregroundStyle(Palette.ink3)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            figure
+            Text(entry.snapshot == nil ? "Open Ledger" : staleness ?? through)
+                .font(Typeface.body(12, relativeTo: .caption))
+                .foregroundStyle(Palette.ink3)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
     }
 
     private var figure: some View {
@@ -169,44 +197,45 @@ struct SafeToSpendView: View {
             .minimumScaleFactor(0.45)
             .privacySensitive()
             .contentTransition(.numericText())
+            .widgetAccentable()
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            mark
-            Spacer(minLength: 0)
-            Text("SAFE TO SPEND")
-                .font(Typeface.body(10, .semibold, relativeTo: .caption2))
-                .tracking(1.4)
-                .foregroundStyle(Palette.ink3)
-            figure
-            Text(staleness ?? through)
-                .font(Typeface.body(12, relativeTo: .caption))
-                .foregroundStyle(Palette.ink3)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 4) {
+            object.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            words
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private var medium: some View {
-        HStack(alignment: .top, spacing: 16) {
-            small
-            VStack(alignment: .leading, spacing: 6) {
-                Spacer(minLength: 0)
-                if entry.snapshot == nil {
-                    Text("Open Ledger and sign in to see what's safe to spend.")
-                } else if entry.hidden {
-                    Text("Behind Face ID. Open Ledger to see it.")
-                } else if let s = entry.snapshot {
-                    Label { Text(s.summary) } icon: { Image(systemName: "sparkles") }
-                        .foregroundStyle(accent)
-                        .privacySensitive()
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                // The sentence shows whole, or not at all: half of one misleads.
+                ViewThatFits(in: .vertical) {
+                    note.font(Typeface.body(14, relativeTo: .footnote)).fixedSize(horizontal: false, vertical: true)
+                    note.font(Typeface.body(11, relativeTo: .caption2)).fixedSize(horizontal: false, vertical: true)
+                    Color.clear.frame(height: 0)
                 }
+                .foregroundStyle(Palette.ink2)
+                Spacer(minLength: 0)
+                words
             }
-            .font(Typeface.body(14, relativeTo: .footnote))
-            .foregroundStyle(Palette.ink2)
-            .lineLimit(5)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            object.frame(maxWidth: 130, maxHeight: .infinity)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    @ViewBuilder
+    private var note: some View {
+        if entry.snapshot == nil {
+            Text("Sign in to Ledger to see what's safe to spend.")
+        } else if entry.hidden {
+            Text("Behind Face ID. Open Ledger to see it.")
+        } else if let s = entry.snapshot {
+            Text(s.summary).privacySensitive()
         }
     }
 
@@ -224,7 +253,7 @@ struct SafeToSpendView: View {
     }
 
     private var inline: some View {
-        Text("\(amount) safe to spend").privacySensitive()
+        Text(entry.snapshot == nil ? "Sign in to Ledger" : "\(amount) safe to spend").privacySensitive()
     }
 
     private func symbol(_ currency: String) -> String {

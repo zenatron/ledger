@@ -78,6 +78,17 @@ struct Schedule: Equatable {
         let w = me.calendar.component(.weekday, from: date) // 1 = Sunday
         return w == 1 ? 7 : w - 1
     }
+
+    /// About how often it comes round in a year.
+    var timesAYear: Double {
+        let n = Double(max(1, interval))
+        return switch freq {
+        case "daily": 365 / n
+        case "weekly": 52 * Double(max(1, weekDays.count)) / n
+        case "yearly": 1 / n
+        default: 12 / n
+        }
+    }
 }
 
 /// Repeats, every N, on which days, starting when — only the parts the
@@ -196,7 +207,70 @@ struct SummaryNote: View {
     }
 }
 
-/// The big amount at the top of a form, in the display face.
+/// How an amount is typed on every form: centred, the sign small beside it. The
+/// form passes the field itself, with its own focus on it.
+struct AmountEntry<Field: View>: View {
+    @Binding var amount: String
+    let currency: String
+    var prefix = ""
+    var color: Color = Palette.ink
+    @ViewBuilder var field: Field
+
+    private var symbol: String {
+        Format.money(0, currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
+    }
+
+    var body: some View {
+        // The longer the figure, the smaller it's written, so it stays on the page.
+        let size: CGFloat = amount.count <= 7 ? 56 : amount.count <= 9 ? 42 : 30
+        // Set once at full size and scaled: a field being typed in ignores a new
+        // font until the keyboard leaves, and cuts off the front of the figure.
+        line(size).hidden().accessibilityHidden(true)
+            .overlay {
+                line(56, field: true)
+                    .fixedSize()
+                    .scaleEffect(size / 56)
+            }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onChange(of: amount) { _, v in
+            let clean = NewPurchaseSheet.sanitize(v)
+            if clean != v { amount = clean }
+        }
+    }
+
+    private func line(_ size: CGFloat, field live: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: size / 14) {
+            Text(prefix + symbol)
+                .font(Typeface.display(size * 0.6))
+                .foregroundStyle(color == Palette.ink ? Palette.ink3 : color)
+                .fixedSize()
+                .accessibilityHidden(true)
+            // The text sets the width: a field alone keeps room for its placeholder.
+            Text(amount.isEmpty ? "0.00" : amount)
+                .font(Typeface.display(size))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(alignment: .leading) {
+                    if live {
+                        field
+                            .font(Typeface.display(size))
+                            .monospacedDigit()
+                            .foregroundStyle(color)
+                            .keyboardType(.decimalPad)
+                            .accessibilityLabel("Amount")
+                            .padding(.trailing, -12)
+                    }
+                }
+        }
+    }
+}
+
+/// The big amount at the top of a form with one field to focus.
 struct MoneyField: View {
     @Binding var amount: String
     let currency: String
@@ -204,27 +278,11 @@ struct MoneyField: View {
     var color: Color = Palette.ink
     var focus: FocusState<Bool>.Binding
 
-    private var symbol: String {
-        Format.money(0, currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
-    }
-
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(prefix + symbol)
-                .font(Typeface.display(40))
-                .foregroundStyle(color == Palette.ink ? Palette.ink3 : color.opacity(0.7))
-            TextField("0.00", text: $amount)
-                .font(Typeface.display(56))
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .keyboardType(.decimalPad)
-                .focused(focus)
-                .onChange(of: amount) { _, v in
-                    let clean = NewPurchaseSheet.sanitize(v)
-                    if clean != v { amount = clean }
-                }
-                .accessibilityLabel("Amount")
+        AmountEntry(amount: $amount, currency: currency, prefix: prefix, color: color) {
+            TextField("0.00", text: $amount).focused(focus)
         }
+        .onTapGesture { focus.wrappedValue = true }
     }
 
     static func decimal(_ minor: Int, _ currency: String) -> String {
@@ -241,7 +299,25 @@ struct MoneyField: View {
         return plain.string(from: (Decimal(minor) / pow(10, digits)) as NSDecimalNumber) ?? ""
     }
 
+    /// What's typed, in minor units; 0 while it isn't an amount.
+    static func minor(_ s: String, _ currency: String) -> Int {
+        guard let d = Decimal(string: s) else { return 0 }
+        return NSDecimalNumber(decimal: d * pow(10, NewPurchaseSheet.fractionDigits(currency))).intValue
+    }
+
     static func isPositive(_ s: String) -> Bool { (Decimal(string: s) ?? 0) > 0 }
+}
+
+/// The thing a form is making, above its amount: a pail, a stack, a logo.
+struct FormArt<Art: View>: View {
+    @ViewBuilder var art: Art
+
+    var body: some View {
+        art
+            .frame(height: 104)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
 }
 
 /// A text line with a hairline under it.
@@ -249,10 +325,13 @@ struct LineField: View {
     let placeholder: String
     @Binding var text: String
     var large = false
+    /// Under a form's art and amount, which are centred.
+    var centered = false
 
     var body: some View {
         VStack(spacing: 0) {
             TextField(placeholder, text: $text)
+                .multilineTextAlignment(centered ? .center : .leading)
                 .font(Typeface.body(large ? 22 : 17, large ? .medium : .regular))
                 .foregroundStyle(Palette.ink)
                 .submitLabel(.done)

@@ -6,8 +6,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { makeTestDb, seedWorkspace, type TestDb } from '$lib/repo/_test/harness';
-import { purchase, apnsDevice } from '$lib/db/schema';
-import { createToken } from '$lib/server/repo/api-tokens';
+import { purchase, apnsDevice, workspace } from '$lib/db/schema';
+import { authenticateToken, createToken } from '$lib/server/repo/api-tokens';
+import { sealSecret } from '$lib/server/secrets';
 import { uuidv7 } from '$lib/infra/id/uuidv7';
 import { listApnsDevices } from '$lib/repo/apns-devices';
 
@@ -15,7 +16,12 @@ let h: TestDb | undefined;
 vi.mock('$lib/server/db', () => ({ getDb: () => h!.db }));
 vi.mock('$lib/server/notify', () => ({ getNotifier: () => ({ notify: async () => {} }) }));
 // The settings pages read deployment config (no SimpleFIN, no model, no keys here).
-vi.mock('$lib/server/env', () => ({ getEnv: () => ({ SIMPLEFIN_ALLOWED_HOSTS: '' }) }));
+vi.mock('$lib/server/env', () => ({
+	getEnv: () => ({
+		SIMPLEFIN_ALLOWED_HOSTS: '',
+		SECRETS_KEY: Buffer.alloc(32, 7).toString('base64')
+	})
+}));
 // The web handlers Plan and Income bind take the full port bag; none of these
 // reach for blobs, images or a model.
 vi.mock('$lib/server/deps', async () => {
@@ -62,6 +68,7 @@ const reconcileApi = await import('../../routes/api/v1/reconcile/+server');
 const reconcileImport = await import('../../routes/api/v1/reconcile/[importId=uuid]/+server');
 
 afterEach(async () => {
+	vi.useRealTimers();
 	await h?.close();
 	h = undefined;
 });
@@ -105,7 +112,11 @@ async function call(
 ) {
 	const request = new Request(`http://x${path}`, {
 		method,
-		headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+		headers: {
+			authorization: `Bearer ${token}`,
+			'content-type': 'application/json',
+			'user-agent': 'Ledger/1 CFNetwork/3860 Darwin/27'
+		},
 		body: body === undefined ? undefined : JSON.stringify(body)
 	});
 	const res = await handler({
@@ -326,6 +337,79 @@ describe('GET /api/v1/activity', () => {
 		expect(owner.paidMinor).toBe(1200);
 		expect(r.json.isOwner).toBe(true);
 		expect(r.json.showBudgets).toBe(true);
+	});
+
+	it('compares like for like, ranks shops, and drills into a shop', async () => {
+		// A fixed mid-month day, so "the first 10 days" means the same every run.
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-10T16:00:00Z') });
+		const s = await seed();
+		const cat = await s.ws.addCategory('Groceries');
+		const shop = await s.ws.addMerchant({ name: 'Grocer' });
+		const gifts = await s.ws.addMerchant({ name: 'Jeweller' });
+		const at = (day: string) => new Date(`2026-${day}T16:00:00Z`);
+		const sealed = (day: string) => ({
+			amountMinor: 9000n,
+			completedAt: at(day),
+			memberId: s.kid,
+			merchantId: gifts,
+			sealedFromMemberIds: [s.ws.ownerMemberId],
+			sealedUntil: at('07-01')
+		});
+
+		const bought = await s.ws.addPurchase({
+			amountMinor: 1500n,
+			merchantId: shop,
+			completedAt: at('06-02')
+		});
+		await s.ws.addPurchase({
+			amountMinor: -500n,
+			merchantId: shop,
+			completedAt: at('06-03'),
+			state: 'refunded',
+			parentPurchaseId: bought
+		});
+		await s.ws.addPurchase({ amountMinor: 700n, categoryId: cat, completedAt: at('05-10') });
+		// Later in May than June has got to: in the bars, not in the total.
+		await s.ws.addPurchase({ amountMinor: 400n, categoryId: cat, completedAt: at('05-11') });
+		await s.ws.addPurchase(sealed('05-05'));
+		await s.ws.addPurchase(sealed('06-05'));
+
+		const get = (q: string) =>
+			call(activity.GET, s.ownerToken, 'GET', undefined, `/api/v1/activity?${q}`);
+		const r = await get('period=month');
+		expect(r.status).toBe(200);
+		expect(r.json.comparison.complete).toBe(false);
+		expect(r.json.comparison.prevMinor).toBe(700);
+		expect(r.json.comparison.categories).toEqual([{ categoryId: cat, totalMinor: 700 }]);
+		const points: { key: string; totalMinor: number }[] = r.json.comparison.points;
+		expect(points).toHaveLength(31);
+		expect(points[0]).toEqual({ key: '2026-05-01', totalMinor: 0 });
+		expect(points.reduce((a, p) => a + p.totalMinor, 0)).toBe(1100);
+		expect(r.json.shops).toEqual([
+			{ merchantId: shop, name: 'Grocer', totalMinor: 1000, count: 1 }
+		]);
+
+		const q = `?merchant=${shop}&from=${r.json.rangeFrom}&to=${r.json.rangeTo}&basis=spend`;
+		const l = await call(ledger.GET, s.ownerToken, 'GET', undefined, `/api/v1/ledger${q}`);
+		expect(l.json.total).toBe(2);
+		expect(
+			l.json.entries.reduce((a: number, e: { amountMinor: number }) => a + e.amountMinor, 0)
+		).toBe(1000);
+		expect(l.json.sections).toBeNull();
+
+		const bad = await call(
+			ledger.GET,
+			s.ownerToken,
+			'GET',
+			undefined,
+			'/api/v1/ledger?merchant=nope'
+		);
+		expect(bad.status).toBe(200);
+
+		const year = await get('period=year');
+		expect(year.json.comparison.points).toHaveLength(12);
+		expect(year.json.comparison.points[0].key).toBe('2025-01');
+		expect((await get('period=day')).json.comparison).toBeNull();
 	});
 
 	it('sets a budget through the web form, for the owner only', async () => {
@@ -667,21 +751,70 @@ describe('Settings', () => {
 		expect(list.json.members.length).toBe(2);
 		expect(list.json.members.find((m: { id: string }) => m.id === s.kid).policyMode).toBe('always');
 
-		expect((await call(membersApi.POST, s.kidToken, 'POST', { action: 'invite' })).status).toBe(
-			403
-		);
-		const inv = await call(membersApi.POST, s.ownerToken, 'POST', { action: 'invite' });
+		expect((await call(membersApi.POST, s.kidApp, 'POST', { action: 'invite' })).status).toBe(403);
+		const inv = await call(membersApi.POST, s.ownerApp, 'POST', { action: 'invite' });
 		expect(inv.status).toBe(200);
 		expect(inv.json.code).toMatch(/^[A-Z0-9]{6,}$/);
-		const again = await call(membersApi.GET, s.ownerToken, 'GET');
+		const again = await call(membersApi.GET, s.ownerApp, 'GET');
 		expect(again.json.invites.map((i: { code: string }) => i.code)).toContain(inv.json.code);
 
-		const log = await call(securityApi.GET, s.ownerToken, 'GET');
+		const log = await call(securityApi.GET, s.ownerApp, 'GET');
 		expect(log.status).toBe(200);
 		expect(log.json.events.some((e: { action: string }) => e.action === 'invite.created')).toBe(
 			true
 		);
-		expect((await call(securityApi.GET, s.kidToken, 'GET')).status).toBe(403);
+		expect((await call(securityApi.GET, s.kidApp, 'GET')).status).toBe(403);
+	});
+
+	it('keeps invite codes and the log from a token made for an assistant', async () => {
+		const s = await seed();
+		await call(membersApi.POST, s.ownerApp, 'POST', { action: 'invite' });
+		const refused = await call(membersApi.POST, s.ownerToken, 'POST', { action: 'invite' });
+		expect(refused.status).toBe(403);
+		expect((await call(membersApi.GET, s.ownerToken, 'GET')).json.invites).toEqual([]);
+		expect((await call(securityApi.GET, s.ownerToken, 'GET')).status).toBe(403);
+	});
+});
+
+describe('What a token may reach', () => {
+	const tokenWith = async (s: Awaited<ReturnType<typeof seed>>, scopes: ('read' | 'write')[]) =>
+		(
+			await createToken(s.db, uuidv7, new Date(), {
+				workspaceMemberId: s.ws.ownerMemberId,
+				name: 'limited',
+				scopes,
+				expiresAt: null
+			})
+		).secret;
+
+	it('will not let a token without approve overturn a denial', async () => {
+		const s = await seed();
+		const id = await s.ws.addPurchase({
+			amountMinor: 4000n,
+			state: 'denied',
+			memberId: s.kid,
+			approverMemberIds: [s.ws.ownerMemberId]
+		} as never);
+		const body = { action: 'overrideDenial', fields: { note: 'go on' } };
+		const path = `/api/v1/purchases/${id}`;
+		const limited = await tokenWith(s, ['read', 'write']);
+		expect((await call(purchaseOne.POST, limited, 'POST', body, path, { id })).status).toBe(403);
+		const state = async () =>
+			(await call(purchaseOne.GET, s.ownerToken, 'GET', undefined, path, { id })).json.state;
+		expect(await state()).toBe('denied');
+		expect((await call(purchaseOne.POST, s.ownerToken, 'POST', body, path, { id })).status).toBe(
+			200
+		);
+		expect(await state()).toBe('approved');
+	});
+
+	it('hands handlers the opened AI key, never the sealed one', async () => {
+		const s = await seed();
+		const sealed = sealSecret('sk-live')!;
+		expect(sealed).toMatch(/^enc:/);
+		await s.db.update(workspace).set({ aiApiKey: sealed });
+		const authed = await authenticateToken(s.db, s.ownerToken, new Date());
+		expect(authed!.workspace.aiApiKey).toBe('sk-live');
 	});
 });
 
@@ -734,9 +867,10 @@ describe('Admin from the phone', () => {
 		const after = (await call(adminAdvanced.GET, s.ownerApp, 'GET')).json;
 		expect(after).toMatchObject({ staleAfterHours: 12, weekStartDay: 1 });
 		const log = await call(securityApi.GET, s.ownerApp, 'GET');
-		expect(
-			log.json.events.some((e: { action: string }) => e.action === 'workspace.settings_changed')
-		).toBe(true);
+		const saved = log.json.events.find(
+			(e: { action: string }) => e.action === 'workspace.settings_changed'
+		);
+		expect(saved.device).toBe('iPhone · Ledger app');
 	});
 
 	it('mints a token once, never with the admin scope, and revokes it', async () => {
@@ -770,6 +904,8 @@ describe('Admin from the phone', () => {
 		const body = { scope: 'workspace', flag: 'safeToSpendAlertsEnabled', value: true };
 		expect((await call(adminFlags.POST, s.kidApp, 'POST', body)).status).toBe(403);
 		expect((await call(adminFlags.POST, s.ownerApp, 'POST', body)).status).toBe(200);
+		const log = await call(securityApi.GET, s.ownerApp, 'GET');
+		expect(log.json.events[0].text).toMatch(/turned on Safe to Spend alerts$/);
 	});
 
 	it('reads the AI and bank settings pages', async () => {
