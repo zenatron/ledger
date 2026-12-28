@@ -1,7 +1,7 @@
 /** A small household for the MCP protocol and card tests. Test-only. */
 import { eq } from 'drizzle-orm';
 import { makeTestDb, seedWorkspace } from '$lib/repo/_test/harness';
-import { account, purchase, user, workspace, workspaceMember } from '$lib/db/schema';
+import { account, budget, purchase, user, workspace, workspaceMember } from '$lib/db/schema';
 import type { ApiScope } from '$lib/server/repo/api-tokens';
 import type { ToolContext } from '../tools';
 
@@ -54,6 +54,16 @@ export async function makeHousehold() {
 	});
 	await t.db.update(purchase).set({ note: 'For the desk' }).where(eq(purchase.id, pending));
 
+	const budgetId = '00000000-0000-4000-8000-00000000b0d9';
+	await t.db.insert(budget).values({
+		id: budgetId,
+		workspaceId: ws.workspaceId,
+		categoryId: category,
+		period: 'week',
+		amountMinor: 8000n,
+		effectiveFrom: '2026-12-21'
+	});
+
 	const contextFor = async (
 		memberId: string,
 		scopes: ApiScope[] = ['read', 'write', 'approve']
@@ -93,7 +103,8 @@ export async function makeHousehold() {
 			pending,
 			hiddenFromOwner,
 			sealedByOwner,
-			account: accountId
+			account: accountId,
+			budget: budgetId
 		}
 	};
 }

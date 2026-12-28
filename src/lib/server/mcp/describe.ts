@@ -26,7 +26,7 @@ import { listPurchases, loadPurchase } from '$lib/repo/purchases';
 import { listBuckets } from '$lib/repo/buckets';
 import { listIncome } from '$lib/repo/income';
 import { listMembers } from '$lib/repo/workspaces';
-import { accountLabel, getAccount } from '$lib/repo/accounts';
+import { accountLabel, getAccount, listAccounts } from '$lib/repo/accounts';
 import { annotationsFor } from './annotations';
 import { isCalendarDate, validateArgs } from './validate';
 import type { McpTool, ToolContext } from './tools';
@@ -49,7 +49,29 @@ const NAMES_SHOWN = 5;
 const MAX_VALUE = 1000;
 
 type Kind =
-	'purchase' | 'bucket' | 'rule' | 'category' | 'member' | 'income' | 'account' | 'merchant';
+	| 'purchase'
+	| 'bucket'
+	| 'rule'
+	| 'category'
+	| 'member'
+	| 'income'
+	| 'account'
+	| 'merchant'
+	| 'budget';
+
+/** Kinds the tools also accept by name, so the card has to read them that way. */
+const NAMEABLE: Partial<Record<Kind, string>> = {
+	category: 'category',
+	member: 'member',
+	bucket: 'bucket',
+	account: 'card or account'
+};
+
+/** Which buckets a tool chooses a name from. */
+interface BucketChoice {
+	mine?: boolean;
+	archived?: boolean;
+}
 
 const KIND_OF_KEY: [RegExp, Kind][] = [
 	[/(^|_)purchase_ids?$/, 'purchase'],
@@ -59,7 +81,8 @@ const KIND_OF_KEY: [RegExp, Kind][] = [
 	[/(^|_)(member|approver)_ids?$|^hide_from$/, 'member'],
 	[/(^|_)income_ids?$/, 'income'],
 	[/(^|_)account_ids?$/, 'account'],
-	[/(^|_)merchant_ids?$/, 'merchant']
+	[/(^|_)merchant_ids?$/, 'merchant'],
+	[/(^|_)budget_ids?$/, 'budget']
 ];
 const ALL_KINDS: Kind[] = KIND_OF_KEY.map(([, k]) => k);
 
@@ -210,6 +233,16 @@ class Card {
 			const rows = await db.select().from(recurringRule).where(eq(recurringRule.workspaceId, ws));
 			return new Map(rows.map((r) => [r.id, r.itemName]));
 		}
+		if (kind === 'budget') {
+			const rows = await db.select().from(budget).where(eq(budget.workspaceId, ws));
+			const categories = await this.names('category');
+			return new Map(
+				rows.map((r) => [
+					r.id,
+					`${r.categoryId ? categories.get(r.categoryId) : 'Overall'}, ${this.money(r.amountMinor)} a ${r.period}`
+				])
+			);
+		}
 		if (kind === 'income') {
 			const rows = await listIncome(db, ws);
 			return new Map(
@@ -251,28 +284,74 @@ class Card {
 		return (await map).get(id) ?? null;
 	}
 
-	/** The name behind an id. Unknown and hidden are deliberately one answer. */
-	async name(kind: Kind, id: string): Promise<string> {
-		const found = await this.find(kind, id);
-		if (found === null) throw new CardError(NOT_FOUND);
-		return clean(found, 80);
+	private async buckets(archived?: boolean) {
+		const seal = { viewerId: this.ctx.authed.member.id, now: this.ctx.now };
+		return listBuckets(this.ctx.db, this.ctx.authed.workspace.id, seal, { archived });
 	}
 
-	async nameList(kind: Kind, ids: string[]): Promise<string> {
-		const names = await Promise.all(ids.map((id) => this.name(kind, id)));
+	/** What a name may refer to: the same candidates the tools choose among. */
+	private async candidates(kind: Kind, choice: BucketChoice): Promise<[string, string][]> {
+		if (kind === 'bucket') {
+			return (await this.buckets(choice.archived))
+				.filter((r) => !choice.mine || r.bucket.memberId === this.ctx.authed.member.id)
+				.map((r) => [r.bucket.id, r.bucket.name]);
+		}
+		if (kind === 'account') {
+			const rows = await listAccounts(this.ctx.db, this.ctx.authed.workspace.id);
+			return rows.map((a) => [a.id, a.name]);
+		}
+		return [...(await this.names(kind))];
+	}
+
+	/**
+	 * An id, else an exact name, else the only name containing the text: the
+	 * rule the tools use, so the card names what the call would act on. Unknown
+	 * and hidden are deliberately one answer.
+	 */
+	async resolve(kind: Kind, ref: string, choice: BucketChoice = {}) {
+		let id = ref;
+		const noun = NAMEABLE[kind];
+		if (!UUID.test(ref)) {
+			if (!noun) throw new CardError(NOT_FOUND);
+			const want = ref.trim().toLowerCase();
+			if (kind === 'member' && (want === 'me' || want === 'myself')) {
+				id = this.ctx.authed.member.id;
+			} else {
+				const all = await this.candidates(kind, choice);
+				const exact = all.filter(([, name]) => name.toLowerCase() === want);
+				const found = exact.length
+					? exact
+					: all.filter(([, name]) => name.toLowerCase().includes(want));
+				if (!want || found.length === 0) {
+					throw new CardError(`No ${noun} matches "${clean(ref, 60)}".`);
+				}
+				if (found.length > 1) {
+					throw new CardError(`"${clean(ref, 60)}" matches more than one ${noun}.`);
+				}
+				id = found[0][0];
+			}
+		}
+		const name = await this.find(kind, id);
+		if (name === null) throw new CardError(NOT_FOUND);
+		return { id, name: clean(name, 80) };
+	}
+
+	async name(kind: Kind, ref: string, choice?: BucketChoice): Promise<string> {
+		return (await this.resolve(kind, ref, choice)).name;
+	}
+
+	async nameList(kind: Kind, refs: string[]): Promise<string> {
+		const names = await Promise.all(refs.map((ref) => this.name(kind, ref)));
 		return names.join(', ');
 	}
 
-	async bucket(id: string) {
-		const seal = { viewerId: this.ctx.authed.member.id, now: this.ctx.now };
-		const ws = this.ctx.authed.workspace.id;
-		const rows = [
-			...(await listBuckets(this.ctx.db, ws, seal)),
-			...(await listBuckets(this.ctx.db, ws, seal, { archived: true }))
-		];
-		const row = rows.find((r) => r.bucket.id === id);
+	async bucket(ref: string, choice: BucketChoice = { mine: true }) {
+		const { id, name } = await this.resolve('bucket', ref, choice);
+		const row = [...(await this.buckets()), ...(await this.buckets(true))].find(
+			(r) => r.bucket.id === id
+		);
 		if (!row) throw new CardError(NOT_FOUND);
-		return { ...row, name: await this.name('bucket', id) };
+		return { ...row, name };
 	}
 
 	async rule(id: string) {
@@ -562,15 +641,15 @@ function monthDay(c: Card, fallback?: number): string | undefined {
 	return day === -1 ? 'The last day of the month' : `Day ${day} of the month`;
 }
 
-function onBucket(verb: string, confirm: string): Build {
+function onBucket(verb: string, confirm: string, choice?: BucketChoice): Build {
 	return async (c) => {
-		const b = await c.bucket(c.must('bucket_id'));
+		const b = await c.bucket(c.must('bucket_id'), choice);
 		head(c, `${verb} ${b.name}`, confirm, 'buckets');
 		c.line('Balance', c.money(b.balanceMinor, b.bucket.currency));
 		c.line('Each month', c.money(b.bucket.amountMinor, b.bucket.currency));
 		c.line('Owner', b.memberName);
 		const to = c.str('transfer_to');
-		if (to) c.line('Balance moves to', await c.name('bucket', to));
+		if (to) c.line('Balance moves to', await c.name('bucket', to, { mine: true }));
 	};
 }
 
@@ -617,12 +696,14 @@ const CARDS: Record<string, Build> = {
 			c.change('Amount', before, amount);
 			reapproval ||= amount !== before;
 		}
-		const categoryId = c.clearable('category_id');
-		if (categoryId !== undefined) {
-			const after = categoryId ? await c.name('category', categoryId) : null;
-			c.change('Category', p.view.categoryName, after);
-			reapproval ||= categoryId !== p.view.categoryId;
+		const categoryRef = c.clearable('category_id');
+		if (categoryRef !== undefined) {
+			const next = categoryRef ? await c.resolve('category', categoryRef) : null;
+			c.change('Category', p.view.categoryName, next?.name ?? null);
+			reapproval ||= (next?.id ?? null) !== p.view.categoryId;
 		}
+		const from = c.str('merchant');
+		if (from) c.change('From', p.view.merchantName, from.toLowerCase() === 'none' ? null : from);
 		if (c.has('note')) c.change('Note', p.view.note, c.str('note') ?? null);
 		if (reapproval && p.view.state === 'approved') c.line('After this', 'Needs approval again');
 	},
@@ -736,6 +817,15 @@ const CARDS: Record<string, Build> = {
 		if (amount) c.change('Each month', c.money(b.bucket.amountMinor, cur), amount);
 		const day = monthDay(c);
 		if (day) c.line('Added on', day);
+		if (c.has('personal')) {
+			const who = (mine: boolean) => (mine ? 'Only you' : 'Anyone here');
+			const before = b.bucket.chargeMemberIds;
+			c.change(
+				'Who can use it',
+				before === null ? who(false) : before.length === 0 ? who(true) : 'Chosen people',
+				who(c.take('personal') === true)
+			);
+		}
 		const goal = c.clearable('goal');
 		if (goal !== undefined) {
 			const cap = b.bucket.goalCapMinor;
@@ -763,7 +853,7 @@ const CARDS: Record<string, Build> = {
 	pause_bucket: onBucket('Pause', 'Pause'),
 	resume_bucket: onBucket('Resume', 'Resume'),
 	archive_bucket: onBucket('Archive', 'Archive'),
-	restore_bucket: onBucket('Restore', 'Restore'),
+	restore_bucket: onBucket('Restore', 'Restore', { mine: true, archived: true }),
 
 	add_income: async (c) => {
 		const source = c.must('source');
@@ -772,6 +862,7 @@ const CARDS: Record<string, Build> = {
 		c.line('Amount', c.amount('amount'));
 		const on = c.str('received_at');
 		c.line('Received', on ? c.day(on) : c.instant(c.ctx.now));
+		c.line('Repeats', c.str('repeat') === 'monthly' ? 'Every month' : 'Just this once');
 		c.line('Note', c.str('note'));
 	},
 	update_income: async (c) => {
@@ -793,6 +884,96 @@ const CARDS: Record<string, Build> = {
 		c.line('Received', c.instant(entry.receivedAt));
 		c.line('Recorded by', memberName);
 		c.line('Note', entry.note);
+	},
+
+	override_denial: onPurchase(
+		(n) => `Approve ${n} after all`,
+		'Approve',
+		(c) => c.line('Reason given', c.str('note'))
+	),
+	appeal_purchase: onPurchase(
+		(n) => `Ask again for ${n}`,
+		'Ask again',
+		(c) => c.line('Your message', c.str('note'))
+	),
+	delete_purchase: onPurchase((n) => `Remove ${n}`, 'Remove'),
+	set_purchase_category: async (c) => {
+		const p = await c.purchase();
+		head(c, `Change the category of ${p.name}`, 'Change', 'purchases');
+		const ref = c.clearable('category_id');
+		c.change('Category', p.view.categoryName, ref ? await c.name('category', ref) : null);
+		c.line('Amount', c.money(p.view.amountMinor, p.view.currency));
+		c.line('Asked by', p.view.requesterName);
+	},
+	recategorize_purchases: async (c) => {
+		const ids = [...new Set((c.take('purchase_ids') as unknown[] | undefined)?.map(String))];
+		if (ids.length === 0) throw new CardError('purchase_ids is required.');
+		const names = await Promise.all(ids.map((id) => c.name('purchase', id)));
+		const ref = c.clearable('category_id');
+		const count = names.length === 1 ? '1 purchase' : `${names.length} purchases`;
+		head(c, `Change the category of ${count}`, 'Change', 'purchases');
+		c.line('New category', ref ? await c.name('category', ref) : 'None');
+		const more = names.length - NAMES_SHOWN;
+		c.line(
+			'Purchases',
+			names.slice(0, NAMES_SHOWN).join(', ') + (more > 0 ? ` and ${more} more` : '')
+		);
+	},
+	set_purchase_note: async (c) => {
+		const p = await c.purchase();
+		head(c, `Change the note on ${p.name}`, 'Save note', 'purchases');
+		c.change('Note', p.view.note, c.str('note') ?? null);
+	},
+	set_purchase_merchant: async (c) => {
+		const p = await c.purchase();
+		head(c, `Change where ${p.name} was from`, 'Change', 'purchases');
+		const next = c.must('merchant');
+		c.change('From', p.view.merchantName, next.toLowerCase() === 'none' ? null : next);
+	},
+
+	delete_recurring: onRule('Delete', 'Delete'),
+	remove_budget: async (c) => {
+		const budgetName = await c.name('budget', c.must('budget_id'));
+		head(c, 'Remove a budget', 'Remove', 'analytics');
+		c.line('Budget', budgetName);
+	},
+	set_allowance: async (c) => {
+		const member = await c.resolve('member', c.must('member_id'));
+		head(c, `Set ${member.name}’s allowance`, 'Set allowance', 'buckets');
+		c.line('For', member.name);
+		c.line('Amount', c.amount('amount'));
+		const rec = schedule(c, { start: c.today, freq: 'monthly', interval: 1 });
+		c.line('Repeats', describeRecurrence(rec));
+		c.line('Starts', c.day(iso(rec.start)));
+	},
+
+	create_category: async (c) => {
+		const name = c.must('name');
+		head(c, `Add the category ${clean(name, 60)}`, 'Add', 'settings');
+		c.line('Name', name);
+		c.line('Icon', c.str('icon'));
+	},
+	rename_category: async (c) => {
+		const { name } = await c.resolve('category', c.must('category_id'));
+		head(c, `Rename the category ${name}`, 'Rename', 'settings');
+		c.change('Name', name, c.must('name'));
+		c.line('Icon', c.str('icon'));
+	},
+	delete_category: async (c) => {
+		const { name } = await c.resolve('category', c.must('category_id'));
+		head(c, `Remove the category ${name}`, 'Remove', 'settings');
+		c.line('Category', name);
+	},
+	set_notification_setting: async (c) => {
+		head(c, 'Change your notifications', 'Save', 'settings');
+		const event = c.str('event');
+		if (event) {
+			c.line('About', humanise(event));
+			c.line('By', c.str('channel') === 'ntfy' ? 'ntfy' : 'Push');
+			c.line('Send it', c.take('enabled') === true ? 'Yes' : 'No');
+		}
+		const summary = c.str('summary_cadence');
+		if (summary) c.line('Spending summary', humanise(summary));
 	}
 };
 
@@ -801,8 +982,10 @@ const CARDS: Record<string, Build> = {
 const TARGETS: [RegExp, CallCard['target']][] = [
 	[/bucket/, 'buckets'],
 	[/recurring|rule/, 'recurring'],
+	[/purchase/, 'purchases'],
 	[/income/, 'income'],
 	[/budget/, 'analytics'],
+	[/categor|notification/, 'settings'],
 	[/purchase|approv|hold/, 'purchases']
 ];
 

@@ -34,6 +34,9 @@ function sample(key: string, prop: Prop): unknown {
 		member_id: ids.partner,
 		income_id: ids.income,
 		account_id: ids.account,
+		budget_id: ids.budget,
+		channel: 'ntfy',
+		repeat: 'monthly',
 		// Weekly, so that weekdays means something.
 		freq: 'weekly',
 		weekdays: ['mon'],
@@ -69,7 +72,8 @@ const NO_EFFECT: Record<string, string[]> = {
 	set_budget: ['period', 'effective_week'],
 	create_recurring: ['day_of_month'],
 	update_recurring: ['day_of_month'],
-	restart_recurring: ['day_of_month']
+	restart_recurring: ['day_of_month'],
+	set_allowance: ['day_of_month']
 };
 const writers = TOOLS.filter((t) => t.scope !== 'read');
 
@@ -149,6 +153,22 @@ describe('cards say what will happen', () => {
 		expect(c.title).toBe('Set the Furniture budget');
 		expect(value(c.lines, 'Amount')).toBe('None → $400.00');
 		expect(value(c.lines, 'Starting')).toBe('December 2026');
+	});
+
+	it('reads names the way the tools do, and says when one is ambiguous', async () => {
+		const c = await card('log_purchase', {
+			item: 'Tea',
+			amount: '1',
+			category_id: 'furni',
+			bucket_id: 'travel',
+			hide_from: ['Sam'],
+			reveal_on: '2027-01-20'
+		});
+		expect(value(c.lines, 'Category')).toBe('Furniture');
+		expect(value(c.lines, 'Paid from bucket')).toBe('Travel');
+		expect(value(c.lines, 'Hidden from')).toBe('Sam');
+		await expect(card('pause_bucket', { bucket_id: 'a' })).rejects.toThrow('more than one');
+		await expect(card('pause_bucket', { bucket_id: 'boat' })).rejects.toThrow('No bucket');
 	});
 
 	it('lists arguments a tool-specific card did not expect', async () => {
