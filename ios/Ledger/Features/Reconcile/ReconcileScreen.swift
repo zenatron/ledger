@@ -177,6 +177,8 @@ struct ReconcileScreen: View {
                 }
             }
             .padding(.vertical, 3)
+            .dynamicTypeSize(.large)
+            .accessibilityHidden(true)
         }
     }
 
@@ -248,6 +250,7 @@ struct ImportStatementSheet: View {
     @State private var dateOrder = "MDY"
     @State private var busy = false
     @State private var errorText: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Stage { case reading, review, scanned, mapping, failed }
 
@@ -354,9 +357,7 @@ struct ImportStatementSheet: View {
                 Rule().padding(.horizontal, 16)
                 columnPicker("Description", $descriptionCol)
                 Rule().padding(.horizontal, 16)
-                HStack {
-                    Text("Dates are").foregroundStyle(Palette.ink3)
-                    Spacer()
+                choice("Dates are") {
                     Picker("Date order", selection: $dateOrder) {
                         Text("Month first").tag("MDY")
                         Text("Day first").tag("DMY")
@@ -364,9 +365,6 @@ struct ImportStatementSheet: View {
                     }
                     .tint(Palette.ink)
                 }
-                .font(Typeface.body(17))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
                 Rule().padding(.horizontal, 16)
                 SwitchRow(title: "Spending shows as positive", hint: "Flip the sign if your bank lists money out as positive numbers.", isOn: $invert)
             }
@@ -443,18 +441,28 @@ struct ImportStatementSheet: View {
             .accessibilityHidden(true)
     }
 
-    private func columnPicker(_ label: String, _ value: Binding<Int>) -> some View {
-        HStack {
+    /// A label and its menu, stacked when the type is too large to share a line.
+    private func choice(_ label: String, @ViewBuilder _ menu: () -> some View) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        return layout {
             Text(label).foregroundStyle(Palette.ink3)
-            Spacer()
+            if !typeSize.isAccessibilitySize { Spacer() }
+            menu()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(Typeface.body(17))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private func columnPicker(_ label: String, _ value: Binding<Int>) -> some View {
+        choice(label) {
             Picker(label, selection: value) {
                 ForEach(Array(headers.enumerated()), id: \.offset) { i, h in Text(h.isEmpty ? "Column \(i + 1)" : h).tag(i) }
             }
             .tint(Palette.ink)
         }
-        .font(Typeface.body(17))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     private func read() async {

@@ -6,6 +6,7 @@ import SwiftUI
 struct BankSyncScreen: View {
     @Environment(Session.self) private var session
     @Environment(\.ledgerAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var page: BankPage?
     @State private var loadError: Error?
     @State private var note: String?
@@ -155,13 +156,16 @@ struct BankSyncScreen: View {
     private func connection(_ c: BankPage.Connection, _ p: BankPage) -> some View {
         let (label, color) = statusLabel(c.status)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
+            // The chip drops under the name rather than breaking its own words.
+            let head = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top))
+            head {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(c.label ?? c.host ?? "SimpleFIN").font(Typeface.body(17, .semibold)).foregroundStyle(Palette.ink)
                     Text(c.lastSuccessAt.map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
                         .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
                 }
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 StateChip(text: label, color: color, filled: true)
             }
             if let err = c.lastError {

@@ -168,8 +168,11 @@ struct ImportScreen: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(l.rawDescription).font(Typeface.body(16)).foregroundStyle(struck ? Palette.ink3 : Palette.ink).lineLimit(big ? 4 : 2)
-                            .overlay { strike(l) }
+                        Text(l.rawDescription).font(Typeface.body(16)).foregroundStyle(struck ? Palette.ink3 : Palette.ink).lineLimit(big ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            // One drawn stroke can't follow text that wraps this far.
+                            .strikethrough(big && struck, color: Palette.ink2)
+                            .overlay { if !big { strike(l) } }
                         Text(Format.day(l.postedAt)).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
                         if big { amount.overlay { strike(l) } }
                     }
@@ -377,6 +380,7 @@ private struct FindPurchaseSheet: View {
                     }
                     if let note { Text(note).font(Typeface.body(13)).foregroundStyle(Palette.ink3) }
                 }
+                .listRowBackground(Palette.surface)
                 Section("Recorded in this period") {
                     ForEach(candidates) { c in
                         Button { Task { await link(c) } } label: {
@@ -395,6 +399,7 @@ private struct FindPurchaseSheet: View {
                         }
                     }
                 }
+                .listRowBackground(Palette.surface)
                 if let errorText { Section { Text(errorText).foregroundStyle(Palette.deny) } }
             }
             .font(Typeface.body(16))

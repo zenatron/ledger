@@ -16,7 +16,7 @@ struct SignInView: View {
             VStack(alignment: .leading, spacing: 0) {
                 SignInScene(busy: busy)
                     // Steps back while typing, so what's under the field stays in view.
-                    .frame(height: fieldFocused ? 130 : typeSize.isAccessibilitySize ? 190 : 300)
+                    .frame(height: typeSize.isAccessibilitySize ? (fieldFocused ? 0 : 190) : fieldFocused ? 130 : 300)
                     .animation(.easeOut(duration: 0.25), value: fieldFocused)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
