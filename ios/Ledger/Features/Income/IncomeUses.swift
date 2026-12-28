@@ -72,7 +72,7 @@ struct IncomeUses: View {
                     .foregroundStyle(Palette.deny)
                     .padding(.top, 4)
             }
-            Ribbon(parts: uses.map { .init(id: $0.id, color: $0.color, minor: $0.minor) }, height: 14)
+            glossy(Ribbon(parts: uses.map { .init(id: $0.id, color: $0.color, minor: $0.minor) }, height: 16))
                 .padding(.top, 14)
                 .padding(.bottom, 8)
             ForEach(Array(zip(uses, labels)), id: \.0.id) { use, share in
@@ -89,6 +89,17 @@ struct IncomeUses: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Round like the other things here: light along the top, its own shade below.
+    private func glossy(_ ribbon: Ribbon) -> some View {
+        ribbon
+            .overlay {
+                LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.05), .black.opacity(0.18)], startPoint: .top, endPoint: .bottom)
+                    .mask(ribbon)
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.16), radius: 2, y: 2)
     }
 
     private func summary(committed: Int, left: Int) -> Text {

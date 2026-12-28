@@ -41,10 +41,7 @@ struct RecurringSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    FormArt {
-                        let category = plan.categories.first { $0.id == categoryId }
-                        ServiceMark(label: itemName, emoji: category?.icon, size: 72)
-                    }
+                    preview.padding(.top, 8).padding(.bottom, 8)
                     MoneyField(amount: $amount, currency: me.workspace.currency, focus: $amountFocused)
                     LineField(placeholder: "What is it? A streaming service…", text: $itemName, large: true, centered: true)
                     if let yearly {
@@ -158,6 +155,57 @@ struct RecurringSheet: View {
             .sensoryFeedback(.error, trigger: errorText) { _, new in new != nil }
         }
         .interactiveDismissDisabled(busy)
+    }
+
+    /// The coupon it will make, filled in as you go.
+    private var preview: some View {
+        let category = plan.categories.first { $0.id == categoryId }
+        let minor = MoneyField.minor(amount, me.workspace.currency)
+        let named = !itemName.trimmingCharacters(in: .whitespaces).isEmpty
+        return Coupon {
+            stub
+        } content: {
+            HStack(spacing: 12) {
+                ServiceMark(label: itemName, emoji: category?.icon, tint: category.map { Palette.tint($0.color) }, size: 40)
+                Text(named ? itemName : "New charge")
+                    .font(Typeface.body(17, .medium))
+                    .foregroundStyle(named ? Palette.ink : Palette.ink4)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(Format.money(minor, me.workspace.currency))
+                    .font(Typeface.body(17, .semibold))
+                    .foregroundStyle(minor > 0 ? Palette.ink : Palette.ink4)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .contentTransition(.numericText(value: Double(minor)))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Palette.surface)
+                .shadow(color: .black.opacity(0.1), radius: 10, y: 5)
+        }
+        .animation(.easeOut(duration: 0.18), value: minor)
+        .accessibilityHidden(true)
+    }
+
+    /// The day it repeats on, which the form knows; the next date is the server's to work out.
+    private var stub: some View {
+        let cal = me.calendar
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        let day = schedule.monthDay == -1 ? "Last" : IncomeSheet.ordinal(schedule.monthDay)
+        return Group {
+            switch schedule.freq {
+            case "daily": StubDate(top: "Every", big: "Day")
+            case "weekly":
+                let days = schedule.weekDays.isEmpty ? [Schedule.isoWeekday(schedule.start, me)] : schedule.weekDays.sorted()
+                StubDate(top: "Every", big: days.count == 1 ? names[days[0] - 1] : "\(days.count)×")
+            case "yearly": StubDate(top: cal.shortMonthSymbols[cal.component(.month, from: schedule.start) - 1], big: day)
+            default: StubDate(top: "Day", big: day)
+            }
+        }
     }
 
     private var startsInPast: Bool { me.ymd(schedule.start) < me.ymd(.now) }
