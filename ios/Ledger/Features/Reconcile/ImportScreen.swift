@@ -52,173 +52,224 @@ struct ImportScreen: View {
         }
     }
 
+    /// Lines marked since the screen opened, so their pencil strokes are drawn on.
+    @State private var fresh: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var desk
+
+    private static let settled = ["confirmed", "ignored", "private"]
+
     @ViewBuilder
     private func content(_ p: ImportPage) -> some View {
-        let proposed = p.lines.filter { $0.matchState == "matched" }
-        let open = p.lines.filter { $0.matchState == "unmatched" }
-        let done = p.lines.filter { ["confirmed", "ignored", "private"].contains($0.matchState) }
+        let open = p.lines.filter { !Self.settled.contains($0.matchState) }
         VStack(alignment: .leading, spacing: 22) {
-            summary(p, done: done.count)
+            summary(p, open: open)
             if p.import.modelRead {
                 Text("This statement was read from a picture. Check each amount against the statement before you rely on a match.")
                     .font(Typeface.body(14))
                     .foregroundStyle(Palette.pending)
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.pending.opacity(0.12)))
             }
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
-
-            if !proposed.isEmpty {
-                section("Looks like a match", proposed.count, Palette.approve) {
-                    ForEach(proposed) { l in lineRow(l, p) }
-                }
-            }
-            if !open.isEmpty {
-                section("Nothing matched", open.count, Palette.pending) {
-                    ForEach(open) { l in lineRow(l, p) }
-                }
-            }
-            if !done.isEmpty {
-                section("Accounted for", done.count, Palette.ink3) {
-                    ForEach(done) { l in lineRow(l, p) }
-                }
-            }
+            sheet(p, open: open)
         }
     }
 
-    private func summary(_ p: ImportPage, done: Int) -> some View {
+    /// The one big figure: what the lines still unmarked add up to.
+    private func summary(_ p: ImportPage, open: [ImportPage.Line]) -> some View {
         let total = p.lines.count
-        return VStack(alignment: .leading, spacing: 10) {
-            Overline(text: p.import.closed ? "Reconciled" : "Statement")
-            Text("\(done) of \(total) accounted for")
-                .font(Typeface.display(26))
-                .foregroundStyle(Palette.ink)
-            if total > 0 {
-                Ribbon(parts: [.init(id: "done", color: Palette.approve, minor: done),
-                               .init(id: "left", color: Palette.surfaceHi, minor: max(0, total - done))])
-            }
-            if let a = p.import.periodStart, let b = p.import.periodEnd {
-                Text("\(Format.day(a)) – \(Format.day(b))\(p.import.synced ? " · synced from your bank" : "")")
+        let left = open.reduce(0) { $0 + abs($1.amountMinor) }
+        return VStack(alignment: .leading, spacing: 4) {
+            Overline(text: "Left to explain")
+            SplitFigure(minor: left, currency: p.currency)
+            Text(total == 0 ? "No lines on this statement."
+                 : open.isEmpty ? "All \(total) \(total == 1 ? "line" : "lines") accounted for."
+                 : "\(open.count) of \(total) \(total == 1 ? "line" : "lines") still to check.")
+                .font(Typeface.body(15))
+                .foregroundStyle(open.isEmpty ? Palette.approve : Palette.ink2)
+            let incoming = open.reduce(0) { $0 + max(0, $1.amountMinor) }
+            if incoming > 0 {
+                Text("\(Format.money(incoming, p.currency)) of it is money coming in.")
                     .font(Typeface.body(13)).foregroundStyle(Palette.ink3)
             }
-            if !p.import.synced {
-                Button(p.import.closed ? "Reopen" : "Mark reconciled") {
-                    Task { await act(p.import.closed ? "reopen" : "close", [:]) }
-                }
-                .font(Typeface.body(15, .semibold))
-                .foregroundStyle(accent)
-            }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.hairline))
+        .padding(.horizontal, 4)
     }
 
-    private func section<C: View>(_ title: String, _ count: Int, _ color: Color, @ViewBuilder _ rows: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Overline(text: title, color: color)
-                Spacer()
-                Text("\(count)").font(Typeface.body(13, .semibold)).foregroundStyle(Palette.ink3)
+    /// The statement itself, in the order the bank printed it.
+    private func sheet(_ p: ImportPage, open: [ImportPage.Line]) -> some View {
+        let next = open.first?.id
+        // The pencil waits at the next line; with nothing left, or once stamped,
+        // it's put down at the foot.
+        let resting = p.import.closed ? nil : next
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Overline(text: "Statement")
+                if let a = p.import.periodStart, let b = p.import.periodEnd {
+                    Text("\(Format.day(a)) to \(Format.day(b))")
+                        .font(Typeface.display(20))
+                        .foregroundStyle(Palette.ink)
+                }
+                if p.import.synced {
+                    Text("Synced from your bank").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                }
             }
-            .padding(.horizontal, 4)
-            CardStack { rows() }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            Rectangle().fill(Palette.ink).frame(height: 1.5).padding(.horizontal, 16)
+
+            ForEach(p.lines) { l in
+                if l.id == resting { pencil.padding(.top, 6) }
+                lineRow(l, p)
+                Rule().padding(.horizontal, 16)
+            }
+            VStack(spacing: 14) {
+                if !p.import.synced {
+                    ClosingStamp(closed: p.import.closed, clean: open.isEmpty)
+                        .zIndex(1)
+                    if p.import.closed {
+                        Button("Reopen") { Task { await act("reopen", [:]) } }
+                            .font(Typeface.body(15, .semibold))
+                            .foregroundStyle(accent)
+                            .frame(minHeight: 44)
+                    } else if open.isEmpty {
+                        Button("Mark reconciled") { Task { await act("close", [:]) } }
+                            .buttonStyle(InkButtonStyle())
+                    } else {
+                        Button("Mark reconciled") { Task { await act("close", [:]) } }
+                            .font(Typeface.body(15, .semibold))
+                            .foregroundStyle(accent)
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+            .padding(16)
+            if resting == nil, !p.lines.isEmpty { pencil.padding(.bottom, 14) }
         }
+        .paperSheet()
+    }
+
+    private var pencil: some View {
+        RestingPencil()
+            .matchedGeometryEffect(id: "pencil", in: desk)
+            .padding(.trailing, 14)
     }
 
     private func lineRow(_ l: ImportPage.Line, _ p: ImportPage) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(l.rawDescription).font(Typeface.body(15)).foregroundStyle(Palette.ink).lineLimit(2)
-                    Text(Format.day(l.postedAt)).font(Typeface.body(12)).foregroundStyle(Palette.ink3)
+        let mark: MarkBox.Mark = switch l.matchState {
+        case "matched": .proposed
+        case "confirmed": .ticked
+        case "ignored": .struck
+        case "private": .hidden
+        default: .waiting
+        }
+        let settled = Self.settled.contains(l.matchState)
+        let struck = l.matchState == "ignored"
+        // Negative is money out, as the bank had it; shown without the sign.
+        let amount: Text = Text((l.amountMinor > 0 ? "+" : "") + Format.money(abs(l.amountMinor), l.currency))
+            .font(Typeface.body(16, .semibold)).monospacedDigit()
+            .foregroundStyle(struck ? Palette.ink3 : l.amountMinor > 0 ? Palette.approve : Palette.ink)
+        let big = typeSize.isAccessibilitySize
+        return HStack(alignment: .top, spacing: 12) {
+            MarkBox(mark: mark, fresh: fresh.contains(l.id))
+                .id(l.matchState)
+                .padding(.top, 2)
+                .onTapGesture { if l.matchState == "matched" { Task { await act("confirm", ["lineId": .one(l.id)], line: l.id) } } }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.rawDescription).font(Typeface.body(16)).foregroundStyle(struck ? Palette.ink3 : Palette.ink).lineLimit(big ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .struck(struck, fresh: fresh.contains(l.id))
+                        Text(Format.day(l.postedAt)).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                        if big { amount.struck(struck, fresh: fresh.contains(l.id)) }
+                    }
+                    Spacer(minLength: 0)
+                    if !big { amount.struck(struck, fresh: fresh.contains(l.id)) }
                 }
-                Spacer()
-                // Negative is money out, as the bank had it; shown without the sign.
-                Text((l.amountMinor > 0 ? "+" : "") + Format.money(abs(l.amountMinor), l.currency))
-                    .font(Typeface.body(15, .semibold)).monospacedDigit()
-                    .foregroundStyle(l.amountMinor > 0 ? Palette.approve : Palette.ink)
+                detail(l, p)
             }
-            switch l.matchState {
-            case "matched":
-                if let pu = l.purchase { purchaseLine(pu, p.currency) }
-                if let reason = l.matchReason, reason != "amount, date and description" {
-                    Text("Matched on \(reason)").font(Typeface.body(12)).foregroundStyle(Palette.pending)
-                }
-                HStack(spacing: 10) {
-                    actionButton("Check it off", filled: true) { Task { await act("confirm", ["lineId": .one(l.id)]) } }
-                    actionButton("Not this one") { Task { await act("unlink", ["lineId": .one(l.id)]) } }
-                }
-            case "unmatched":
-                if let first = l.suggestions.first {
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, settled ? 12 : 14)
+    }
+
+    @ViewBuilder
+    private func detail(_ l: ImportPage.Line, _ p: ImportPage) -> some View {
+        switch l.matchState {
+        case "matched":
+            if let pu = l.purchase { purchaseLine(pu, p.currency) }
+            if let reason = l.matchReason, reason != "amount, date and description" {
+                Text("Matched on \(reason)").font(Typeface.body(13)).foregroundStyle(Palette.pending)
+            }
+            FlowRow(spacing: 8, lineSpacing: 8) {
+                actionButton("Check it off", filled: true) { Task { await act("confirm", ["lineId": .one(l.id)], line: l.id) } }
+                actionButton("Not this one") { Task { await act("unlink", ["lineId": .one(l.id)]) } }
+            }
+        case "unmatched":
+            if !l.suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("Did you mean").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
                     ForEach(l.suggestions.prefix(3)) { s in
                         Button {
                             Task {
                                 let action = s.state == "completed" ? "link" : "settle"
-                                await act(action, ["lineId": .one(l.id), "purchaseId": .one(s.id)])
+                                await act(action, ["lineId": .one(l.id), "purchaseId": .one(s.id)], line: l.id)
                             }
                         } label: {
                             HStack {
-                                Text([s.categoryIcon, s.itemName].compactMap { $0 }.joined(separator: " "))
-                                    .font(Typeface.body(14)).foregroundStyle(Palette.ink)
-                                if s.state != "completed" { StateChip(text: "Not bought yet", color: Palette.pending, filled: true) }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text([s.categoryIcon, s.itemName].compactMap { $0 }.joined(separator: " "))
+                                        .font(Typeface.body(15)).foregroundStyle(Palette.ink)
+                                    if s.state != "completed" { StateChip(text: "Not bought yet", color: Palette.pending, filled: true) }
+                                }
                                 Spacer()
-                                Text(Format.money(s.amountMinor, p.currency)).font(Typeface.body(14)).monospacedDigit()
+                                Text(Format.money(s.amountMinor, p.currency)).font(Typeface.body(15)).monospacedDigit().foregroundStyle(Palette.ink)
                                 Image(systemName: "link").foregroundStyle(accent)
                             }
-                            .padding(10)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface2))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .id(first.id + s.id)
+                        .buttonStyle(RowPressStyle())
                     }
                 }
-                HStack(spacing: 10) {
-                    actionButton("Find it") { finding = l }
-                    if l.amountMinor < 0 {
-                        if p.import.modelRead {
-                            // A transcribed figure is retyped by a person, never promoted by a tap.
-                            actionButton("Log this") {
-                                AppRoutes.shared.describe = "\(Format.money(-l.amountMinor, l.currency)) at \(l.rawDescription) on \(Format.day(l.postedAt))"
-                                AppRoutes.shared.tab = 0
-                            }
-                        } else {
-                            actionButton("Add it") { adding = l }
-                        }
-                    }
-                    actionButton("Not a purchase") { Task { await act("ignore", ["lineId": .one(l.id)]) } }
-                }
-            case "confirmed":
-                if let pu = l.purchase { purchaseLine(pu, p.currency) }
-                HStack {
-                    Label("Checked off", systemImage: "checkmark.circle.fill").font(Typeface.body(13)).foregroundStyle(Palette.approve)
-                    Spacer()
-                    Button("Undo") { Task { await act("unlink", ["lineId": .one(l.id)]) } }
-                        .font(Typeface.body(13, .semibold)).foregroundStyle(Palette.ink3)
-                }
-            case "ignored":
-                HStack {
-                    Text("Set aside: not a purchase").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
-                    Spacer()
-                    Button("Back in review") { Task { await act("unignore", ["lineId": .one(l.id)]) } }
-                        .font(Typeface.body(13, .semibold)).foregroundStyle(accent)
-                }
-            default:
-                Text("Accounted for, hidden from you").font(Typeface.body(13)).foregroundStyle(Palette.seal)
             }
+            FlowRow(spacing: 8, lineSpacing: 8) {
+                actionButton("Find it") { finding = l }
+                if l.amountMinor < 0 {
+                    if p.import.modelRead {
+                        // A transcribed figure is retyped by a person, never promoted by a tap.
+                        actionButton("Log this") {
+                            AppRoutes.shared.describe = "\(Format.money(-l.amountMinor, l.currency)) at \(l.rawDescription) on \(Format.day(l.postedAt))"
+                            AppRoutes.shared.tab = 0
+                        }
+                    } else {
+                        actionButton("Add it") { adding = l }
+                    }
+                }
+                actionButton("Not a purchase") { Task { await act("ignore", ["lineId": .one(l.id)], line: l.id) } }
+            }
+        case "confirmed":
+            HStack(alignment: .firstTextBaseline) {
+                if let pu = l.purchase { purchaseLine(pu, p.currency) } else { Text("Checked off").font(Typeface.body(13)).foregroundStyle(Palette.ink3) }
+                quietButton("Undo") { Task { await act("unlink", ["lineId": .one(l.id)]) } }
+            }
+        case "ignored":
+            HStack {
+                Text("Set aside: not a purchase").font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                Spacer()
+                quietButton("Back in review") { Task { await act("unignore", ["lineId": .one(l.id)]) } }
+            }
+        default:
+            Text("Accounted for, hidden from you").font(Typeface.body(13)).foregroundStyle(Palette.seal)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private func purchaseLine(_ pu: ImportPage.Purchase, _ currency: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "arrow.turn.down.right").foregroundStyle(Palette.ink4)
+        HStack(spacing: 6) {
             Text([pu.categoryIcon, pu.itemName].compactMap { $0 }.joined(separator: " "))
                 .font(Typeface.body(14)).foregroundStyle(Palette.ink2)
-            Spacer()
+            Spacer(minLength: 4)
             if let at = pu.completedAt { Text(Format.day(at)).font(Typeface.body(12)).foregroundStyle(Palette.ink3) }
         }
     }
@@ -228,9 +279,21 @@ struct ImportScreen: View {
             Text(title)
                 .font(Typeface.body(14, .semibold))
                 .foregroundStyle(filled ? Palette.paper : Palette.ink)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 34)
-                .background(Capsule().fill(filled ? Palette.ink : Palette.surface2))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .background(Capsule().fill(filled ? Palette.ink : .clear))
+                .overlay(Capsule().strokeBorder(filled ? .clear : Palette.hairlineStrong))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func quietButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(Typeface.body(14, .semibold)).foregroundStyle(accent)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -238,7 +301,9 @@ struct ImportScreen: View {
     private func load() async {
         guard let api = session.api else { return }
         do {
-            page = try await api.get("reconcile/\(importId)")
+            let next: ImportPage = try await api.get("reconcile/\(importId)")
+            // Animated so the pencil slides to where you're up to now.
+            withAnimation(still || page == nil ? nil : .easeInOut(duration: 0.35)) { page = next }
             loadError = nil
         } catch {
             session.handle(error)
@@ -258,8 +323,9 @@ struct ImportScreen: View {
         }
     }
 
-    private func act(_ action: String, _ fields: [String: FormValue]) async {
+    private func act(_ action: String, _ fields: [String: FormValue], line: String? = nil) async {
         guard let api = session.api else { return }
+        if let line { fresh.insert(line) }
         do {
             try await api.page("reconcile/\(importId)", action, fields: fields)
             errorText = nil
@@ -316,6 +382,7 @@ private struct FindPurchaseSheet: View {
                     }
                     if let note { Text(note).font(Typeface.body(13)).foregroundStyle(Palette.ink3) }
                 }
+                .listRowBackground(Palette.surface)
                 Section("Recorded in this period") {
                     ForEach(candidates) { c in
                         Button { Task { await link(c) } } label: {
@@ -334,6 +401,7 @@ private struct FindPurchaseSheet: View {
                         }
                     }
                 }
+                .listRowBackground(Palette.surface)
                 if let errorText { Section { Text(errorText).foregroundStyle(Palette.deny) } }
             }
             .font(Typeface.body(16))
@@ -393,11 +461,17 @@ private struct AddFromLineSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text(line.rawDescription).font(Typeface.body(15)).foregroundStyle(Palette.ink2)
-                        Spacer()
-                        Text(Format.money(abs(line.amountMinor), line.currency)).font(Typeface.display(24)).monospacedDigit()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Overline(text: "From your statement")
+                        Text(line.rawDescription).font(Typeface.body(16)).foregroundStyle(Palette.ink)
+                        Text(Format.money(abs(line.amountMinor), line.currency))
+                            .font(Typeface.display(34)).monospacedDigit().foregroundStyle(Palette.ink)
+                        Text(Format.day(line.postedAt)).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
                     }
+                    .padding(18)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(SlipShape().fill(Palette.surface).shadow(color: .black.opacity(0.12), radius: 10, y: 5))
                     LineField(placeholder: line.suggestedName ?? "What was it?", text: $itemName, large: true)
                     if !me.categories.isEmpty {
                         Overline(text: "Category")
