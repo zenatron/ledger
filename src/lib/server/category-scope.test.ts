@@ -7,9 +7,9 @@ import {
 	type TestDb
 } from '$lib/repo/_test/harness';
 import type { WorkspaceContext } from '$lib/ports/context';
-import type { ActionEvent } from '$lib/ports/handlers';
-import { category } from '$lib/db/schema';
-import { actions } from '../../routes/w/[workspace]/settings/categories/handlers';
+import type { ActionEvent, LoadEvent } from '$lib/ports/handlers';
+import { budget, category } from '$lib/db/schema';
+import { actions, load } from '../../routes/w/[workspace]/settings/categories/handlers';
 
 let h: TestDb | undefined;
 afterEach(async () => {
@@ -52,5 +52,52 @@ describe('editing a category', () => {
 		expect((await now())?.name).toBe('Presents');
 		expect(await actions.remove(as(theirs), post({ id: ID }))).toEqual({ ok: true });
 		expect(await now()).toBeUndefined();
+	});
+
+	it('says what is in the way when a budget still uses it', async () => {
+		h = await makeTestDb();
+		const ws = await seedWorkspace(h.db);
+		const row = { id: ID, workspaceId: ws.workspaceId, name: 'Gifts', icon: null };
+		await h.db.insert(category).values({ ...row, isBuiltIn: false });
+		await h.db.insert(budget).values({
+			id: '00000000-0000-4000-a000-000000000002',
+			workspaceId: ws.workspaceId,
+			categoryId: ID,
+			period: 'monthly',
+			amountMinor: 10_000n,
+			effectiveFrom: '2026-01-01'
+		});
+		expect(await actions.remove(as(ws), post({ id: ID }))).toMatchObject({
+			status: 400,
+			data: { error: expect.stringContaining('Gifts still has a budget') }
+		});
+	});
+
+	it('counts no purchase hidden from the person looking', async () => {
+		h = await makeTestDb();
+		const ws = await seedWorkspace(h.db);
+		const sam = await ws.addMember({ display: 'Sam' });
+		const row = { id: ID, workspaceId: ws.workspaceId, name: 'Gifts', icon: null };
+		await h.db.insert(category).values({ ...row, isBuiltIn: false });
+		await ws.addPurchase({
+			memberId: ws.ownerMemberId,
+			itemName: 'Surprise',
+			amountMinor: 5_000n,
+			state: 'completed',
+			categoryId: ID,
+			sealedUntil: new Date('2099-01-01'),
+			sealedFromMemberIds: [sam]
+		});
+		const seenBy = async (id: string) => {
+			const ctx = {
+				...as(ws),
+				member: { id, role: 'member' },
+				deps: { clock: { now: () => new Date() } }
+			};
+			const page = await load(ctx as WorkspaceContext, { params: {} } as LoadEvent);
+			return page.custom[0].purchases;
+		};
+		expect(await seenBy(ws.ownerMemberId)).toBe(1);
+		expect(await seenBy(sam)).toBe(0);
 	});
 });

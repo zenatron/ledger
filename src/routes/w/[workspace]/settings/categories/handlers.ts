@@ -4,6 +4,7 @@ import { and, eq, count as drizzleCount } from 'drizzle-orm';
 import { error, fail } from '@sveltejs/kit';
 import * as v from 'valibot';
 import { category, purchase } from '$lib/db/schema';
+import { visibleTo } from '$lib/repo/purchases';
 
 const CreateSchema = v.object({
 	name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Name is required'), v.maxLength(60)),
@@ -32,12 +33,14 @@ export async function load(ctx: WorkspaceContext, { params }: LoadEvent) {
 
 	const builtIn: { id: string; name: string; icon: string | null; purchases: number }[] = [];
 	const custom: typeof builtIn = [];
+	const now = ctx.deps.clock.now();
 
 	for (const r of rows) {
 		const [cnt] = await db
 			.select({ n: drizzleCount() })
 			.from(purchase)
-			.where(eq(purchase.categoryId, r.id));
+			// A gift hidden from this member mustn't show in the count either.
+			.where(and(eq(purchase.categoryId, r.id), visibleTo(ctx.member.id, now)));
 		const entry = { id: r.id, name: r.name, icon: r.icon, purchases: Number(cnt?.n ?? 0) };
 		if (r.isBuiltIn) builtIn.push(entry);
 		else custom.push(entry);
@@ -117,7 +120,15 @@ export const actions = {
 		if (Number(used?.n ?? 0) > 0) {
 			await db.update(category).set({ isArchived: true }).where(own(ctx, id));
 		} else {
-			await db.delete(category).where(own(ctx, id));
+			try {
+				await db.delete(category).where(own(ctx, id));
+			} catch (e) {
+				// Something else still points at it (foreign key).
+				if ((e as { cause?: { code?: string } }).cause?.code !== '23503') throw e;
+				return fail(400, {
+					error: `${row.name} still has a budget or a recurring rule. Change those first.`
+				});
+			}
 		}
 		return { ok: true };
 	}

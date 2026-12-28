@@ -154,21 +154,12 @@ export const workspaceTools: McpTool[] = [
 			const refused = ownerOnly(ctx, 'change categories');
 			if (refused) return refused;
 			const category = await resolveCategory(ctx, required(args, 'category_id'));
-			try {
-				return await webAction(
-					ctx,
-					categoryPage.actions.remove,
-					{ id: category.id },
-					{ text: `Removed the category ${category.name}.`, data: { category_id: category.id } }
-				);
-			} catch (e) {
-				// A budget or recurring rule still points at it.
-				if ((e as { cause?: { code?: string } }).cause?.code !== '23503') throw e;
-				return {
-					text: `${category.name} still has a budget or a recurring rule. Change those first.`,
-					isError: true
-				};
-			}
+			return webAction(
+				ctx,
+				categoryPage.actions.remove,
+				{ id: category.id },
+				{ text: `Removed the category ${category.name}.`, data: { category_id: category.id } }
+			);
 		}
 	},
 	{
