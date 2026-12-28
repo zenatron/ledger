@@ -65,6 +65,55 @@ struct Pencilled<S: Shape>: View {
     }
 }
 
+/// Ruled through in pencil, line by line however the text wraps.
+private struct PencilStrike: TextRenderer {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            context.draw(line)
+            let b = line.typographicBounds
+            // Through the middle of the small letters.
+            let box = CGRect(x: b.rect.minX - 2, y: b.origin.y - b.ascent * 0.32 - 4, width: b.width + 4, height: 8)
+            context.stroke(StrikeShape().path(in: box).trimmedPath(from: 0, to: progress),
+                           with: .color(Palette.ink2), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+        }
+    }
+}
+
+private struct Struck: ViewModifier {
+    let on: Bool
+    let fresh: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var drawn: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .textRenderer(PencilStrike(progress: on ? drawn : 0))
+            .onAppear { draw() }
+            .onChange(of: on) { draw() }
+    }
+
+    private func draw() {
+        guard on else { return drawn = 0 }
+        if fresh, !still {
+            drawn = 0
+            withAnimation(.easeOut(duration: 0.34).delay(0.1)) { drawn = 1 }
+        } else {
+            drawn = 1
+        }
+    }
+}
+
+extension View {
+    func struck(_ on: Bool, fresh: Bool) -> some View { modifier(Struck(on: on, fresh: fresh)) }
+}
+
 /// The box beside a line: empty while it waits, dashed when there's a match to
 /// agree to, ticked when it's checked off.
 struct MarkBox: View {

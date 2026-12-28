@@ -55,6 +55,8 @@ struct ImportScreen: View {
     /// Lines marked since the screen opened, so their pencil strokes are drawn on.
     @State private var fresh: Set<String> = []
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var desk
 
     private static let settled = ["confirmed", "ignored", "private"]
 
@@ -97,6 +99,9 @@ struct ImportScreen: View {
     /// The statement itself, in the order the bank printed it.
     private func sheet(_ p: ImportPage, open: [ImportPage.Line]) -> some View {
         let next = open.first?.id
+        // The pencil waits at the next line; with nothing left, or once stamped,
+        // it's put down at the foot.
+        let resting = p.import.closed ? nil : next
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 Overline(text: "Statement")
@@ -114,12 +119,10 @@ struct ImportScreen: View {
             Rectangle().fill(Palette.ink).frame(height: 1.5).padding(.horizontal, 16)
 
             ForEach(p.lines) { l in
-                if l.id == next { RestingPencil().padding(.top, 6).padding(.trailing, 14) }
+                if l.id == resting { pencil.padding(.top, 6) }
                 lineRow(l, p)
                 Rule().padding(.horizontal, 16)
             }
-            if next == nil, !p.lines.isEmpty { RestingPencil().padding(.top, 10).padding(.trailing, 14) }
-
             VStack(spacing: 14) {
                 if !p.import.synced {
                     ClosingStamp(closed: p.import.closed, clean: open.isEmpty)
@@ -141,8 +144,15 @@ struct ImportScreen: View {
                 }
             }
             .padding(16)
+            if resting == nil, !p.lines.isEmpty { pencil.padding(.bottom, 14) }
         }
         .paperSheet()
+    }
+
+    private var pencil: some View {
+        RestingPencil()
+            .matchedGeometryEffect(id: "pencil", in: desk)
+            .padding(.trailing, 14)
     }
 
     private func lineRow(_ l: ImportPage.Line, _ p: ImportPage) -> some View {
@@ -170,28 +180,18 @@ struct ImportScreen: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l.rawDescription).font(Typeface.body(16)).foregroundStyle(struck ? Palette.ink3 : Palette.ink).lineLimit(big ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
-                            // One drawn stroke can't follow text that wraps this far.
-                            .strikethrough(big && struck, color: Palette.ink2)
-                            .overlay { if !big { strike(l) } }
+                            .struck(struck, fresh: fresh.contains(l.id))
                         Text(Format.day(l.postedAt)).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
-                        if big { amount.overlay { strike(l) } }
+                        if big { amount.struck(struck, fresh: fresh.contains(l.id)) }
                     }
                     Spacer(minLength: 0)
-                    if !big { amount.overlay { strike(l) } }
+                    if !big { amount.struck(struck, fresh: fresh.contains(l.id)) }
                 }
                 detail(l, p)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, settled ? 12 : 14)
-    }
-
-    /// Ruled through in pencil: set aside.
-    @ViewBuilder
-    private func strike(_ l: ImportPage.Line) -> some View {
-        if l.matchState == "ignored" {
-            Pencilled(shape: StrikeShape(), width: 2, fresh: fresh.contains(l.id)).frame(height: 8).padding(.horizontal, -3)
-        }
     }
 
     @ViewBuilder
@@ -301,7 +301,9 @@ struct ImportScreen: View {
     private func load() async {
         guard let api = session.api else { return }
         do {
-            page = try await api.get("reconcile/\(importId)")
+            let next: ImportPage = try await api.get("reconcile/\(importId)")
+            // Animated so the pencil slides to where you're up to now.
+            withAnimation(still || page == nil ? nil : .easeInOut(duration: 0.35)) { page = next }
             loadError = nil
         } catch {
             session.handle(error)
