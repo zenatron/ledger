@@ -26,6 +26,8 @@ struct CoinGauge: View {
     let color: Color
     var today: Double? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     // From the render: where the first coin starts and the room each takes.
     private static let coins = 44
     private static let left = 0.03521, step = 0.02113, aspect = 8.4524
@@ -55,28 +57,32 @@ struct CoinGauge: View {
                     }
                 }
             }
-            .animation(.easeOut(duration: 0.24), value: shown)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: shown)
             .accessibilityHidden(true)
     }
 }
 
-/// A brass balance. The right pan is the side that paid more than its share;
-/// the beam tilts by how far the other side fell short, and sits level when
-/// nobody owes anything.
+/// A brass balance. The beam dips toward the side that paid more than its
+/// share, by how far the other side fell short, and sits level when nobody
+/// owes anything.
 struct BalanceScale: View {
-    /// 0 is level; 1 is the lighter side having paid none of its share.
+    /// 0 is level; 1 or -1 is the other side (left or right) having paid none of its share.
     let lean: Double
     let leftCoins: Int
     let rightCoins: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Level until it's first looked at, then it swings once to its place.
+    @State private var seen = false
 
     // From the render: the frame, the pivot and the beam, in the scene's units.
     private static let wide = 5.8, tall = 3.9, centre = 1.78, pivot = 2.95, half = 1.95
     private static let pitch = cos(12 * Double.pi / 180)
 
     /// Never so slight that an unsettled beam reads as level.
-    private var angle: Double { lean <= 0 ? 0 : (2.5 + 10.5 * min(1, lean)) * .pi / 180 }
+    private var angle: Double {
+        lean == 0 || !(seen || reduceMotion) ? 0 : (2.5 + 10.5 * min(1, abs(lean))) * (lean < 0 ? -1 : 1) * .pi / 180
+    }
 
     var body: some View {
         let a = angle
@@ -94,11 +100,13 @@ struct BalanceScale: View {
             }
         }
         .aspectRatio(Self.wide / Self.tall, contentMode: .fit)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: a)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: a)
+        .onScrollVisibilityChange(threshold: 0.75) { if $0 { seen = true } }
     }
 
     private func layer(_ name: String) -> some View {
-        Image(name).resizable().scaledToFit()
+        // A pan's coins change at once; only the beam moves.
+        Image(name).resizable().scaledToFit().contentTransition(.identity)
     }
 }
 

@@ -62,34 +62,53 @@ struct PeopleSection: View {
     }
 
     /// Each pan is weighed against its own fair share, so level means settled
-    /// however many people stand on either side.
+    /// however many people stand on either side. Two people keep their own side
+    /// from month to month; more are put under and over.
     private func scale(_ s: Activity.Settlement) -> some View {
         let settled = s.transfers.isEmpty
         let owing = settled ? [] : s.shares.filter { $0.owedMinor > 0 }
         let owed = settled ? [] : s.shares.filter { $0.owedMinor < 0 }
+        let couple = s.shares.count == 2 ? s.shares.sorted { $0.name < $1.name } : nil
+        // Which way round: false when the one who paid more stands on the left.
+        let right = couple.map { $0[1].owedMinor <= 0 } ?? true
         func paidOfFair(_ shares: [Activity.Share]) -> Double {
             let fair = shares.reduce(0) { $0 + $1.fairShareMinor }
             return fair > 0 ? Double(shares.reduce(0) { $0 + $1.paidMinor }) / Double(fair) : 1
         }
-        let light = paidOfFair(owing), heavy = paidOfFair(owed)
+        let light = paidOfFair(owing)
         // Six coins is a fair share.
-        let left = settled ? 6 : min(9, max(0, Int((6 * light).rounded())))
-        let right = settled ? 6 : min(10, max(left + 1, Int((6 * heavy).rounded())))
-        let less = owing.map(\.name).formatted(.list(type: .and))
-        let more = owed.map(\.name).formatted(.list(type: .and))
+        let fewer = settled ? 6 : min(9, max(0, Int((6 * light).rounded())))
+        let more = settled ? 6 : min(10, max(fewer + 1, Int((6 * paidOfFair(owed)).rounded())))
+        let under = (names(owing), "under their share", Palette.pending)
+        let over = (names(owed), "over their share", Palette.approve)
+        let sides = couple.map { two in
+            two.map { p in
+                (p.name, settled ? "even" : p.owedMinor > 0 ? under.1 : over.1,
+                 settled ? Palette.ink3 : p.owedMinor > 0 ? under.2 : over.2)
+            }
+        } ?? (settled ? [] : [under, over])
         return VStack(spacing: 4) {
-            BalanceScale(lean: settled ? 0 : 1 - light, leftCoins: left, rightCoins: right)
+            BalanceScale(lean: settled ? 0 : (1 - light) * (right ? 1 : -1),
+                         leftCoins: right ? fewer : more, rightCoins: right ? more : fewer)
                 .frame(maxWidth: 440)
-            if !settled {
+            if !sides.isEmpty {
                 HStack(alignment: .top, spacing: 16) {
-                    pan(less, "under their share", Palette.pending)
-                    pan(more, "over their share", Palette.approve)
+                    ForEach(sides, id: \.0) { pan($0.0, $0.1, $0.2) }
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(settled ? "Balance scale, level" : "Balance scale. \(less) paid less than their share, \(more) paid more.")
+        .accessibilityLabel(settled ? "Balance scale, level"
+            : "Balance scale. \(under.0) paid less than their share, \(over.0) paid more.")
+    }
+
+    /// First names where there are a few; a crowd is counted. The rows below
+    /// name everyone in full.
+    private func names(_ shares: [Activity.Share]) -> String {
+        if shares.count > 3 { return "\(shares.count) people" }
+        if shares.count == 1 { return shares[0].name }
+        return shares.map { $0.name.split(separator: " ").first.map(String.init) ?? $0.name }.formatted(.list(type: .and))
     }
 
     private func pan(_ names: String, _ what: String, _ color: Color) -> some View {

@@ -17,31 +17,17 @@ struct SpendingMapScreen: View {
     @State private var region: MKCoordinateRegion?
     @State private var selected: MapCluster?
     @State private var errorText: String?
+    /// The bubbles whose names have room to be read; true where it goes above.
+    @State private var named: [String: Bool] = [:]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Map(position: $camera) {
-            ForEach(clusters) { c in
-                Annotation(c.title, coordinate: c.coordinate, anchor: .center) {
-                    Button {
-                        Haptics.tap()
-                        selected = c
-                    } label: {
-                        Bubble(cluster: c, maxTotal: maxTotal, currency: page?.currency ?? me.workspace.currency)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(c.title), \(Format.money(c.totalMinor, page?.currency ?? "USD"))")
+        MapReader { proxy in
+            map
+                .onMapCameraChange(frequency: .onEnd) { ctx in
+                    region = ctx.region
+                    place(proxy)
                 }
-                .annotationTitles(.visible)
-            }
-        }
-        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
-        .mapControls {
-            MapUserLocationButton()
-            MapCompass()
-            MapScaleView()
-        }
-        .onMapCameraChange(frequency: .onEnd) { ctx in
-            region = ctx.region
         }
         .safeAreaInset(edge: .top) { periodBar }
         .overlay {
@@ -71,6 +57,76 @@ struct SpendingMapScreen: View {
             .presentationDetents([.fraction(0.4), .large])
             .presentationBackground(Palette.paper)
         }
+    }
+
+    private var map: some View {
+        Map(position: $camera) {
+            ForEach(clusters) { c in
+                Annotation(c.title, coordinate: c.coordinate, anchor: .center) {
+                    Button {
+                        Haptics.tap()
+                        selected = c
+                    } label: {
+                        Bubble(cluster: c, maxTotal: maxTotal, currency: page?.currency ?? me.workspace.currency)
+                            .overlay(alignment: named[c.id] == true ? .top : .bottom) {
+                                if let over = named[c.id] {
+                                    Text(c.title)
+                                        .font(Typeface.body(12, .semibold, relativeTo: .caption))
+                                        .foregroundStyle(Palette.ink)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Palette.paper.opacity(0.92)))
+                                        .fixedSize()
+                                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                        .alignmentGuide(over ? .top : .bottom) { over ? $0[.bottom] + 3 : $0[.top] - 3 }
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(c.title), \(Format.money(c.totalMinor, page?.currency ?? "USD"))")
+                }
+                .annotationTitles(.hidden)
+            }
+        }
+        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
+        .mapControls {
+            MapUserLocationButton()
+            MapCompass()
+            MapScaleView()
+        }
+    }
+
+    /// A name is drawn by its bubble only where no bubble and no other name
+    /// would cover it, the biggest spend choosing first.
+    private func place(_ proxy: MapProxy) {
+        let list = clusters
+        let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1, compatibleWith:
+            UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(typeSize, .xxxLarge))))
+        let font = UIFont.systemFont(ofSize: 12 * scale, weight: .semibold)
+        let pins = list.compactMap { c -> (MapCluster, CGRect)? in
+            guard let p = proxy.convert(c.coordinate, to: .local) else { return nil }
+            let d = Bubble.size(c.totalMinor, of: maxTotal)
+            return (c, CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d))
+        }
+        var taken: [CGRect] = []
+        var out: [String: Bool] = [:]
+        for (c, pin) in pins {
+            let width = (c.title as NSString).size(withAttributes: [.font: font]).width + 16
+            // Under the bubble, or over it if something is in the way there.
+            for over in [false, true] {
+                let height = font.lineHeight + 4
+                let label = CGRect(x: pin.midX - width / 2, y: over ? pin.minY - 3 - height : pin.maxY + 3, width: width, height: height)
+                // A round bubble covers less than its square.
+                let covered = pins.contains { $0.0.id != c.id && $0.1.insetBy(dx: $0.1.width * 0.08, dy: $0.1.width * 0.08).intersects(label) }
+                if !covered && !taken.contains(where: { $0.intersects(label) }) {
+                    taken.append(label)
+                    out[c.id] = over
+                    break
+                }
+            }
+        }
+        named = out
     }
 
     private var periodBar: some View {
@@ -193,8 +249,7 @@ struct Bubble: View {
     let currency: String
 
     var body: some View {
-        let ratio = sqrt(Double(max(cluster.totalMinor, 0)) / Double(max(maxTotal, 1)))
-        let size = 46 + 48 * ratio
+        let size = Self.size(cluster.totalMinor, of: maxTotal)
         Image("act-pin-\(renderTint(Palette.tint(cluster.color)))")
             .resizable()
             .overlay {
@@ -210,6 +265,10 @@ struct Bubble: View {
             }
             .frame(width: size, height: size)
             .shadow(color: .black.opacity(0.35), radius: 3, y: 4)
+    }
+
+    static func size(_ minor: Int, of most: Int) -> CGFloat {
+        46 + 48 * sqrt(CGFloat(max(minor, 0)) / CGFloat(max(most, 1)))
     }
 
     /// "$1.2k" on a small bubble rather than a truncated "$1,23…".

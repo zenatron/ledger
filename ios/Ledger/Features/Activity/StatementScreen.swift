@@ -195,10 +195,14 @@ private struct StatementBody: View {
                 .font(Typeface.display(30))
                 .foregroundStyle(Palette.ink)
                 .padding(.top, 2)
-            Text("\(d.label)\(d.isPartial ? ", through \(d.asOf)" : "") · Generated \(d.generatedAt)")
-                .font(Typeface.body(15))
-                .foregroundStyle(Palette.ink2)
-                .padding(.top, 2)
+            // A fact to a line, so no date is broken across two.
+            VStack(alignment: .leading, spacing: 0) {
+                Text(d.isPartial ? "\(d.label), through \(whole(d.asOf))" : d.label)
+                Text("Generated \(whole(d.generatedAt))")
+            }
+            .font(Typeface.body(15))
+            .foregroundStyle(Palette.ink2)
+            .padding(.top, 2)
 
             Rule(strong: true).padding(.top, 20)
             figureRow("Income", d.figures.incomeMinor, sign: "+")
@@ -247,6 +251,8 @@ private struct StatementBody: View {
             if !d.transactions.isEmpty { register.padding(.top, 28) }
         }
     }
+
+    private func whole(_ date: String) -> String { date.replacingOccurrences(of: " ", with: "\u{a0}") }
 
     private func figureRow(_ label: String, _ minor: Int, sign: String) -> some View {
         VStack(spacing: 0) {

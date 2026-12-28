@@ -109,10 +109,10 @@ def scale():
         tube([(0, 0, PIVOT-.14), (0, 0, PIVOT-.04)], .022, brass, parent=g)
         # The heap: two coins a step, in three stacks and then leaning on them.
         rnd = random.Random(11); s = 1.12; th = COIN_T*s*1.5
-        spots = [(-.02, .13), (-.36, -.12), (.33, -.13)]
+        spots = [(0, .4), (-.34, -.12), (.34, -.12)]  # clear of each other: overlaps leave black slivers
         for i in range(count*2):
             x, y = spots[i % 3]
-            o = add_coin((x+rnd.uniform(-.035, .035), y+rnd.uniform(-.035, .035), zp+.05+th*(i//3+.5)), rot=(0, 0, rnd.uniform(0, 6)), parent=g, scale=s)
+            o = add_coin((x+rnd.uniform(-.012, .012), y+rnd.uniform(-.012, .012), zp+.05+th*(i//3+.5)), rot=(0, 0, rnd.uniform(0, 6)), parent=g, scale=s)
             o.scale = (s, s, s*1.5)
     groups = [stand, beam]+pans
     for name, g in [('act-scale-stand', stand), ('act-scale-beam', beam)]+[(f'act-scale-pan-{i}', p) for i, p in enumerate(pans)]:
