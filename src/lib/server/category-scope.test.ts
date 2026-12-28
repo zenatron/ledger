@@ -63,7 +63,7 @@ describe('editing a category', () => {
 			id: '00000000-0000-4000-a000-000000000002',
 			workspaceId: ws.workspaceId,
 			categoryId: ID,
-			period: 'monthly',
+			period: 'month',
 			amountMinor: 10_000n,
 			effectiveFrom: '2026-01-01'
 		});

@@ -8,7 +8,7 @@ import { fakeAssist } from '$lib/ports/fake-assist';
 import type { ChatReply, ChatTurn } from '$lib/ports/llm-assist';
 import { runAction } from '$lib/server/api/web-handlers';
 import { toolOutput } from '$lib/server/intelligence/agent';
-import { ask, execute, type HarmonyDeps } from '$lib/server/intelligence/harmony';
+import { ask, execute, type HarmonyDeps, remember } from '$lib/server/intelligence/harmony';
 import { describeCall } from '$lib/server/mcp/describe';
 import { makeHousehold, type Household } from '$lib/server/mcp/_test/household';
 import { TOOLS, TOOLS_BY_NAME, type ToolContext } from '$lib/server/mcp/tools';
@@ -56,6 +56,19 @@ type Card = { tool: string; args: Record<string, unknown> };
 const confirm = (ctx: ToolContext, card: Card, deps: HarmonyDeps) =>
 	execute(ctx, { proposal: { intent: 'tool', tool: card.tool, args: card.args } }, deps);
 
+/** The card for a call, shown to this member. */
+async function show(ctx: ToolContext, card: Card, deps: HarmonyDeps) {
+	const tool = deps.tools.find((t) => t.name === card.tool)!;
+	const checked = deps.validateArgs(tool, card.args);
+	if (!checked.ok) throw new Error(checked.message);
+	const said = await deps.describeCall(ctx, tool, checked.args);
+	remember(ctx, [{ ...card, args: checked.args, ...said }]);
+}
+const showAndConfirm = async (ctx: ToolContext, card: Card, deps: HarmonyDeps) => {
+	await show(ctx, card, deps);
+	return confirm(ctx, card, deps);
+};
+
 /** What one member's open page receives. */
 function listen(memberId: string, workspaceId: string) {
 	const got: string[] = [];
@@ -84,6 +97,25 @@ describe('a confirm does what the card said', () => {
 		expect(done.answer).toContain('changed');
 		const [row] = await h.db.select().from(purchase).where(eq(purchase.id, h.ids.pending));
 		expect(row.state).toBe('pending_approval');
+	});
+
+	it('works once, however often it is pressed', async () => {
+		h = await makeHousehold();
+		const ctx = await h.contextFor(h.ids.owner);
+		const { deps } = scripted();
+		const card = { tool: 'log_purchase', args: { item: 'Kite string', amount: '9' } };
+		const logged = async () =>
+			(await h!.db.select().from(purchase).where(eq(purchase.itemName, 'Kite string'))).length;
+
+		// Never shown to this person: a card can't be made up by the client.
+		expect((await confirm(ctx, card, deps)).isError).toBe(true);
+		expect(await logged()).toBe(0);
+
+		await show(ctx, card, deps);
+		const taps = await Promise.all([confirm(ctx, card, deps), confirm(ctx, card, deps)]);
+		expect(taps.filter((t) => t.isError)).toHaveLength(1);
+		expect((await confirm(ctx, card, deps)).isError).toBe(true);
+		expect(await logged()).toBe(1);
 	});
 
 	it('refuses when a name has come to mean a different bucket', async () => {
@@ -139,13 +171,13 @@ describe('a sealed purchase tells the person it is hidden from nothing', () => {
 		const ctx = await h.contextFor(h.ids.owner);
 		const got = listen(h.ids.partner, h.ws.workspaceId);
 		const { deps } = scripted();
-		const done = await confirm(
+		const done = await showAndConfirm(
 			ctx,
 			{ tool: 'set_purchase_note', args: { purchase_id: h.ids.sealedByOwner, note: 'wrap it' } },
 			deps
 		);
 		expect(done.isError).toBeUndefined();
-		const logged = await confirm(
+		const logged = await showAndConfirm(
 			ctx,
 			{
 				tool: 'log_purchase',

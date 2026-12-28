@@ -12,7 +12,7 @@ import { uuidv7 } from '$lib/infra/id/uuidv7';
 import { fakeAssist } from '$lib/ports/fake-assist';
 import type { ChatReply, ChatToolCall, ChatTurn, LlmAssist } from '$lib/ports/llm-assist';
 import type { ApiScope } from '$lib/server/repo/api-tokens';
-import { ask, execute, type HarmonyDeps } from '$lib/server/intelligence/harmony';
+import { ask, execute, remember, type HarmonyDeps } from '$lib/server/intelligence/harmony';
 import {
 	DEADLINE_MS,
 	MAX_ROUNDS,
@@ -559,11 +559,10 @@ describe('execute', () => {
 
 	it('runs a confirmed action as the member', async () => {
 		const s = await seed();
-		const out = await execute(
-			await s.contextFor(s.ws.ownerMemberId),
-			confirm('create_bucket', { name: 'Bikes', monthly_amount: '20' }),
-			deps()
-		);
+		const ctx = await s.contextFor(s.ws.ownerMemberId);
+		const args = { name: 'Bikes', monthly_amount: '20' };
+		remember(ctx, [{ tool: 'create_bucket', args, title: 'Do create_bucket', lines: [] }]);
+		const out = await execute(ctx, confirm('create_bucket', args), deps());
 		expect(out).toMatchObject({ intent: 'tool', target: 'purchases' });
 		expect(out.isError).toBeUndefined();
 		expect(out.answer).toBe('Created bucket "Bikes".');
@@ -614,11 +613,10 @@ describe('execute', () => {
 
 	it('answers a domain refusal in words', async () => {
 		const s = await seed();
-		const out = await execute(
-			await s.contextFor(s.kid),
-			confirm('approve_purchase', { purchase_id: '00000000-0000-4000-8000-999999999999' }),
-			deps()
-		);
+		const ctx = await s.contextFor(s.kid);
+		const args = { purchase_id: '00000000-0000-4000-8000-999999999999' };
+		remember(ctx, [{ tool: 'approve_purchase', args, title: 'Do approve_purchase', lines: [] }]);
+		const out = await execute(ctx, confirm('approve_purchase', args), deps());
 		expect(out).toMatchObject({ isError: true, answer: 'Not found in this workspace.' });
 	});
 });

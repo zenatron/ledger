@@ -13,7 +13,7 @@ import { describeCall } from '$lib/server/mcp/describe';
 import { uuidv7 } from '$lib/infra/id/uuidv7';
 import { fakeAssist } from '$lib/ports/fake-assist';
 import type { ChatReply } from '$lib/ports/llm-assist';
-import { execute, type HarmonyDeps } from '$lib/server/intelligence/harmony';
+import { execute, type HarmonyDeps, remember } from '$lib/server/intelligence/harmony';
 import { runAgent } from '$lib/server/intelligence/agent';
 import { selectTools, toChatTool } from '$lib/server/intelligence/select-tools';
 
@@ -127,6 +127,7 @@ describe('the real tools', () => {
 		expect(JSON.stringify([card.title, card.lines])).toContain('Office chair');
 		expect(JSON.stringify([card.title, card.lines])).not.toContain(id);
 
+		remember(s.ctx, out!.actions);
 		const done = await execute(
 			s.ctx,
 			{ proposal: { intent: 'tool', tool: card.tool, args: card.args } },

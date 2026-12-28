@@ -208,7 +208,9 @@ const inFlight = new Set<string>();
 /**
  * What each card said when it was shown. Arguments alone don't fix what happens
  * (an amount can be edited, a name can come to mean something else), so a
- * confirm is refused if the card would now read differently.
+ * confirm is refused if the card would now read differently. A card works once:
+ * a second tap, or a retry after a lost connection, must not pay twice. Kept in
+ * memory, so a restart also means asking again, never confirming unchecked.
  */
 const shown = new Map<string, string>();
 const MAX_SHOWN = 2_000;
@@ -217,7 +219,10 @@ const cardKey = (ctx: ToolContext, tool: string, args: Record<string, unknown>) 
 const cardFacts = (card: Pick<Action, 'title' | 'lines'>) =>
 	JSON.stringify([card.title, card.lines]);
 
-function remember(ctx: ToolContext, actions: Action[]) {
+export function remember(
+	ctx: ToolContext,
+	actions: Pick<Action, 'tool' | 'args' | 'title' | 'lines'>[]
+) {
 	for (const a of actions) {
 		const key = cardKey(ctx, a.tool, a.args);
 		shown.delete(key);
@@ -500,27 +505,41 @@ async function runTool(
 	const checked = harmony.validateArgs(tool, proposal.args);
 	if (!checked.ok) return refuse(checked.message);
 
+	const key = cardKey(ctx, tool.name, checked.args);
+	const before = shown.get(key);
+	if (!before) {
+		return refuse(
+			'This was already confirmed, or was prepared a while ago. Ask again if you need it.'
+		);
+	}
+	// Taken before anything is awaited, so two taps at once can't both have it.
+	shown.delete(key);
+	const putBack = () => void shown.set(key, before);
+
 	try {
 		// Asked first: afterwards the thing may no longer be there to describe.
-		const before = shown.get(cardKey(ctx, tool.name, checked.args));
-		const card = await harmony.describeCall(ctx, tool, checked.args).catch((e) => {
-			if (before) throw e;
-			return undefined;
-		});
-		if (before && card && cardFacts(card) !== before) {
+		const card = await harmony.describeCall(ctx, tool, checked.args);
+		if (cardFacts(card) !== before) {
 			return refuse('That has changed since you were shown it. Ask again to see it as it is now.');
 		}
-		const target = card?.target ?? TARGETS.find(([re]) => re.test(tool.name))![1];
+		const target = card.target ?? TARGETS.find(([re]) => re.test(tool.name))![1];
 		const workspaceId = ctx.authed.workspace.id;
 		const quiet = await touchesSeal(ctx.db, workspaceId, checked.args, ctx.now);
 		const result = await tool.handler(ctx, checked.args);
 		const answer = withoutIds(result.text);
-		if (result.isError) return refuse(answer);
+		if (result.isError) {
+			putBack();
+			return refuse(answer);
+		}
 		if (!quiet) publishChange(workspaceId);
 		return { intent: 'tool', answer, target };
 	} catch (e) {
 		const message = toToolError(e);
-		if (message) return refuse(message);
+		if (message) {
+			// Turned down by a rule, so nothing happened: it can be tried again.
+			putBack();
+			return refuse(message);
+		}
 		throw e;
 	}
 }
