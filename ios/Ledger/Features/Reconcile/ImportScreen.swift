@@ -479,7 +479,7 @@ private struct AddFromLineSheet: View {
                             ForEach(me.categories) { c in
                                 let on = categoryId == c.id
                                 Button { categoryId = on ? nil : c.id } label: {
-                                    Text([c.icon, c.name].compactMap { $0 }.joined(separator: " "))
+                                    Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " "))
                                         .font(Typeface.body(15, on ? .semibold : .regular))
                                         .foregroundStyle(on ? Palette.paper : Palette.ink)
                                         .padding(.horizontal, 12)

@@ -502,7 +502,7 @@ private struct BankRuleSheet: View {
                     if action == "categorize" {
                         Picker("Category", selection: $categoryId) {
                             Text("Choose").tag("")
-                            ForEach(page.categories, id: \.id) { c in Text([c.icon, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id) }
+                            ForEach(page.categories, id: \.id) { c in Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(c.id) }
                         }
                         TextField("Rename to (optional)", text: $renameTo)
                     }

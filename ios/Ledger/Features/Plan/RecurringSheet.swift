@@ -241,7 +241,7 @@ struct RecurringSheet: View {
                     let on = categoryId == c.id
                     Button { categoryId = on ? nil : c.id } label: {
                         HStack(spacing: 6) {
-                            if let icon = c.icon { Text(icon) }
+                            if let icon = c.icon { Text(icon.inColour) }
                             Text(c.name)
                         }
                         .font(Typeface.body(15, on ? .semibold : .regular))

@@ -215,7 +215,7 @@ struct NewPurchaseSheet: View {
             Picker("Category", selection: $categoryId) {
                 Text("None").tag(String?.none)
                 ForEach(me.categories) { c in
-                    Text([c.icon, c.name].compactMap { $0 }.joined(separator: " ")).tag(Optional(c.id))
+                    Text([c.icon?.inColour, c.name].compactMap { $0 }.joined(separator: " ")).tag(Optional(c.id))
                 }
             }
         } label: {

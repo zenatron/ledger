@@ -345,17 +345,10 @@ private struct CategoryDivider: View {
         purchases == 0 ? 0 : max(1, Int((Double(purchases) / Double(most) * 9).rounded()))
     }
 
-    /// "✈" alone draws as a flat black glyph; ask for the colour one.
-    static func colour(_ icon: String) -> String {
-        let u = icon.unicodeScalars
-        guard u.count == 1, let s = u.first, s.properties.isEmoji, !s.properties.isEmojiPresentation, s.value > 0xFF else { return icon }
-        return icon + "\u{FE0F}"
-    }
-
     var body: some View {
         let face = RoundedRectangle(cornerRadius: 10, style: .continuous)
         VStack(alignment: tab, spacing: 0) {
-            Text(Self.colour(icon))
+            Text(icon.inColour)
                 .font(.system(size: 22))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(minWidth: 24, minHeight: 27)
@@ -426,7 +419,7 @@ private struct CategorySheet: View {
                             .frame(width: 60, height: 60)
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
                             .onChange(of: icon) { _, v in
-                                let c = CategoryDivider.colour(String(v.suffix(1)))
+                                let c = String(v.suffix(1)).inColour
                                 // By scalars: "✈" and "✈️" compare as different strings but one character.
                                 if c.unicodeScalars.count != v.unicodeScalars.count { icon = c }
                             }
@@ -458,7 +451,7 @@ private struct CategorySheet: View {
             }
             .onAppear {
                 name = edit.name
-                icon = CategoryDivider.colour(edit.icon)
+                icon = edit.icon.inColour
                 focus = true
             }
         }

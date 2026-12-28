@@ -160,7 +160,7 @@ private struct BucketTile: View {
                 }
             HStack(spacing: 6) {
                 if let icon = bucket.icon, !icon.isEmpty {
-                    Text(icon).font(.system(size: 16)).accessibilityHidden(true)
+                    Text(icon.inColour).font(.system(size: 16)).accessibilityHidden(true)
                 }
                 Text(bucket.name)
                     .font(Typeface.body(16, .medium))
