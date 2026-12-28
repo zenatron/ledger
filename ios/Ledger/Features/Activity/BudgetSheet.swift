@@ -135,7 +135,7 @@ struct BudgetSheet: View {
             if let spent {
                 let so = "\(Format.money(spent, activity.currency)) spent so far this \(cadence)"
                 Text(minor <= 0 ? so : spent > minor
-                     ? "\(so), \(Format.money(spent - minor, activity.currency)) over this"
+                     ? "\(so), \(Format.money(spent - minor, activity.currency)) over"
                      : "\(so), \(Format.money(minor - spent, activity.currency)) left")
                     .font(Typeface.body(14, relativeTo: .subheadline))
                     .monospacedDigit()

@@ -32,12 +32,15 @@ struct ActivityScreen: View {
 
                     if let a = activity {
                         hero(a).padding(.top, 22)
-                        SpendingList(activity: a, before: before(a), onOpen: { name, id in
-                            path.append(filter(a, title: name, items: [.init(name: "category", value: id ?? "none")]))
-                        }, onBudget: { preset in
-                            if let preset { changing = preset } else { newBudget = true }
-                        }, onRemove: { removing = $0 })
-                        .padding(.top, 40)
+                        // A day with nothing on it has nowhere for it to have gone.
+                        if a.meta.period != "day" || a.totalMinor != 0 {
+                            SpendingList(activity: a, before: before(a), onOpen: { name, id in
+                                path.append(filter(a, title: name, items: [.init(name: "category", value: id ?? "none")]))
+                            }, onBudget: { preset in
+                                if let preset { changing = preset } else { newBudget = true }
+                            }, onRemove: { removing = $0 })
+                            .padding(.top, 40)
+                        }
                         PeopleSection(activity: a, basis: $shareBasis) { m in
                             path.append(filter(a, title: m.name, items: [.init(name: "member", value: m.memberId)]))
                         }
@@ -139,13 +142,14 @@ struct ActivityScreen: View {
     private var header: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                periodTitle
+                periodTitle.fixedSize()
                 Spacer(minLength: 8)
                 periodMenu
                 arrows
             }
             VStack(alignment: .leading, spacing: 4) {
-                periodTitle
+                // A long day's name wraps rather than widening the page.
+                periodTitle.fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 0) { periodMenu; Spacer(); arrows }
             }
         }
@@ -156,7 +160,6 @@ struct ActivityScreen: View {
             .font(Typeface.display(22, relativeTo: .title2))
             .foregroundStyle(Palette.ink)
             .contentTransition(.opacity)
-            .fixedSize()
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -357,6 +360,7 @@ struct ActivityScreen: View {
         return VStack(spacing: 3) {
             CoinGauge(share: Double(b.actualMinor) / Double(b.budgetMinor), color: accent,
                       today: days > 0 ? Double(a.bars.count - days + 1) / Double(a.bars.count) : nil)
+                .frame(maxWidth: 280)
                 .padding(.bottom, 6)
             if left < 0 {
                 Text("\(Format.money(-left, a.currency)) over budget")

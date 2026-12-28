@@ -59,7 +59,8 @@ struct SpendingList: View {
             .padding(.bottom, 14)
 
             if used.isEmpty && untouched.isEmpty {
-                Text(activity.meta.nextQuery == nil ? "Nothing spent yet." : "Nothing spent.")
+                // The empty leaf above has already said nothing was spent.
+                Text("No budgets set.")
                     .font(Typeface.body(16))
                     .foregroundStyle(Palette.ink3)
                     .padding(.bottom, 10)

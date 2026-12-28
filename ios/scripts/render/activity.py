@@ -117,7 +117,7 @@ def scale():
     groups = [stand, beam]+pans
     for name, g in [('act-scale-stand', stand), ('act-scale-beam', beam)]+[(f'act-scale-pan-{i}', p) for i, p in enumerate(pans)]:
         show(g, groups); view((0, 0, CENTRE), WIDE, TALL, 1100, ELEV, ground=g is stand)
-        shoot(f'{out}/{name}.png', foot=None)
+        shoot(f'{out}/{name}.png', foot=(.5, .056) if g is stand else None, pool=(.25, .075))
     show(None, groups)
 
 

@@ -82,8 +82,8 @@ struct PeopleSection: View {
                 .frame(maxWidth: 440)
             if !settled {
                 HStack(alignment: .top, spacing: 16) {
-                    pan(less, "paid less", Palette.pending)
-                    pan(more, "paid more", Palette.approve)
+                    pan(less, "under their share", Palette.pending)
+                    pan(more, "over their share", Palette.approve)
                 }
             }
         }
