@@ -180,7 +180,7 @@ export const purchasesTools: McpTool[] = [
 	{
 		name: 'search_purchases',
 		description:
-			'Find individual purchases and list them. Use for "show me", "did we buy", "what was the biggest" (sort=largest). Filters combine. Returns one page of matches plus, in the text, the count and total of every match; pass offset for the next page. For totals or breakdowns use total_purchases.',
+			'Find individual purchases and list them. Use for "show me", "did we buy", "what was the biggest" (sort=largest). Filters combine. Returns one page of matches plus, in the text, the count and total of every match (requests and refusals included unless spent_only); pass offset for the next page. For how much was spent, or breakdowns, use total_purchases.',
 		scope: 'read',
 		inputSchema: schema({
 			...FILTERS,

@@ -117,7 +117,7 @@ export const recurringTools: McpTool[] = [
 	{
 		name: 'list_recurring',
 		description:
-			'List subscriptions and regular bills (recurring rules), with cadence, next charge date, amount, what each costs per month and year, price changes in past charges, and charges waiting for you to confirm the real amount (confirm with complete_purchase). The text ends with the monthly and yearly total. Set include_ended=true to also list ended rules.',
+			'List subscriptions and regular bills (recurring rules), with cadence, next charge date, amount, what each costs per month and year, price changes in past charges, and charges waiting for you to confirm the real amount (confirm with complete_purchase). The text ends with the monthly and yearly total. Set include_ended=true to also list ended rules. For the dates coming up, use upcoming.',
 		scope: 'read',
 		inputSchema: schema({
 			include_ended: s.bool('Also list ended rules, such as a cancelled subscription.')

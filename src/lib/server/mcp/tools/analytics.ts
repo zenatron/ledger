@@ -169,7 +169,7 @@ export const analyticsTools: McpTool[] = [
 	{
 		name: 'safe_to_spend',
 		description:
-			"Harmony's Safe to Spend for the current month: how much cash is genuinely free after income, everything already spent, money committed to approved purchases, upcoming bills, and planned savings. Also reports where you'd land if all pending requests are approved (after_reserved), and the budget guardrail if one is set. Seal-aware, computed as the token's member sees it. Use this for \"how much can I spend?\" questions.",
+			"Harmony's Safe to Spend for the current month: how much cash is genuinely free after income, everything already spent, money committed to approved purchases, upcoming bills, and planned savings. Also reports where you'd land if all pending requests are approved (after_reserved), and the budget guardrail if one is set. Seal-aware, computed as the token's member sees it. Use this for \"how much can I spend?\" questions; for whether a particular amount fits, use check_affordability.",
 		scope: 'read',
 		inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 		async handler(ctx) {
