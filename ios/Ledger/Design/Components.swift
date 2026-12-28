@@ -107,6 +107,8 @@ extension View {
     /// The paper canvas behind a whole screen.
     func paperBackground() -> some View {
         background(Palette.paper.ignoresSafeArea())
+            // Rows fade under the bar rather than being cut off by it.
+            .scrollEdgeEffectStyle(.soft, for: .top)
     }
 }
 
@@ -189,13 +191,15 @@ struct Ribbon: View {
 
 /// Rows on a raised card, with hairlines between them: the web's `.card`.
 struct CardStack<Content: View>: View {
+    /// Where the hairlines start: level with the rows' words.
+    var inset: CGFloat = 16
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    if i > 0 { Rule().padding(.leading, 72) }
+                    if i > 0 { Rule().padding(.leading, inset) }
                     row
                 }
             }

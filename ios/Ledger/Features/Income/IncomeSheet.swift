@@ -28,7 +28,8 @@ struct IncomeSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    amountField.padding(.top, 8)
+                    FormArt { art }
+                    amountField
 
                     VStack(spacing: 0) {
                         TextField("Where from? Salary, a refund…", text: $source)
@@ -36,10 +37,10 @@ struct IncomeSheet: View {
                             .foregroundStyle(Palette.ink)
                             .focused($focus, equals: .source)
                             .submitLabel(.done)
+                            .multilineTextAlignment(.center)
                             .padding(.vertical, 14)
                         Rule()
                     }
-                    .padding(.top, 8)
 
                     Overline(text: "How often").padding(.top, 24).padding(.bottom, 10)
                     Picker("How often", selection: $repeatMonthly) {
@@ -155,26 +156,26 @@ struct IncomeSheet: View {
         .interactiveDismissDisabled(busy)
     }
 
-    private var currencySymbol: String {
-        Format.money(0, me.workspace.currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
+    private var amountField: some View {
+        AmountEntry(amount: $amount, currency: me.workspace.currency, prefix: "+", color: Palette.approve) {
+            TextField("0.00", text: $amount).focused($focus, equals: .amount)
+        }
+        .onTapGesture { focus = .amount }
     }
 
-    private var amountField: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text("+" + currencySymbol)
-                .font(Typeface.display(40))
-                .foregroundStyle(Palette.approve.opacity(0.7))
-            TextField("0.00", text: $amount)
-                .font(Typeface.display(56))
-                .monospacedDigit()
-                .foregroundStyle(Palette.approve)
-                .keyboardType(.decimalPad)
-                .focused($focus, equals: .amount)
-                .onChange(of: amount) { _, v in
-                    let clean = NewPurchaseSheet.sanitize(v)
-                    if clean != v { amount = clean }
-                }
-                .accessibilityLabel("Amount")
+    /// A one-off comes in an envelope, open once its day has come; a regular
+    /// one is a stack that grows with the figure.
+    @ViewBuilder
+    private var art: some View {
+        if repeatMonthly {
+            let perCoin = 500 * MoneyField.minor("1", me.workspace.currency)
+            let coins = min(9, CoinScale.coins(MoneyField.minor(amount, me.workspace.currency), value: perCoin))
+            Color.clear
+                .frame(width: 96, height: 104)
+                .overlay(alignment: .bottom) { Image("stack-\(coins)").resizable().aspectRatio(1 / 1.6, contentMode: .fill) }
+                .clipped()
+        } else {
+            Image(dateString > me.ymd(.now) ? "envelope-sealed" : "envelope-open").resizable().scaledToFit()
         }
     }
 

@@ -36,15 +36,16 @@ struct NotificationsScreen: View {
                 }
 
                 if let prefs {
-                    Overline(text: "Push to this phone").padding(.bottom, 4)
-                    Rule()
-                    ForEach(prefs.events) { e in
-                        Toggle(e.label, isOn: Binding(get: { e.push }, set: { on in Task { await set(e.id, on) } }))
-                            .font(Typeface.body(17))
-                            .foregroundStyle(Palette.ink)
-                            .tint(accent)
-                            .padding(.vertical, 10)
-                        Rule()
+                    Overline(text: "Push to this phone").padding(.leading, 4).padding(.bottom, 10)
+                    CardStack {
+                        ForEach(prefs.events) { e in
+                            Toggle(e.label, isOn: Binding(get: { e.push }, set: { on in Task { await set(e.id, on) } }))
+                                .font(Typeface.body(17))
+                                .foregroundStyle(Palette.ink)
+                                .tint(accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                        }
                     }
                     Text("The same switches as Push on the web, so they apply to every phone and browser you use.")
                         .font(Typeface.body(13))
@@ -78,6 +79,8 @@ struct NotificationsScreen: View {
         .paperBackground()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
+        // Asked separately: iOS can be slow to answer, and the switches don't depend on it.
+        .task { await checkSystem() }
         .task { await load() }
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await checkSystem() } } }
         .sensoryFeedback(.selection, trigger: prefs?.events.map(\.push))
@@ -90,7 +93,6 @@ struct NotificationsScreen: View {
     }
 
     private func load() async {
-        await checkSystem()
         guard let api = session.api else { return }
         do {
             prefs = try await api.get("notifications")

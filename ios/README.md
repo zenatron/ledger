@@ -61,6 +61,22 @@ The PDF statement reader is the web's (`src/lib/domain/reconcile/parse-pdf.ts`),
 bundled into `Ledger/Resources/statement-reader.js`. Rebuild it after changing
 the parser: `scripts/statement-reader/build.sh`.
 
+Making or reading an invite code and reading the security log need `admin` too,
+and overturning a denial needs `approve`, like approving does.
+
+## What stays on the phone
+
+- The token is in the Keychain, readable only while the phone is unlocked and
+  never backed up or moved to another phone.
+- Every request goes through `Networking/Net.swift`: no response cache, no
+  cookies, and redirects are followed only on the same server (or from http to
+  https), so the token can't be sent anywhere else.
+- What you last saw is kept for offline use, encrypted while the phone is locked,
+  left out of backups and deleted on sign-out.
+- The app switcher shows a blank page instead of the app.
+- Signing out without a connection can't cancel the token on the server. The app
+  says so, and where to revoke it.
+
 ## Widget and App Group
 
 The widget and the app share an App Group (`group.<bundle id>`) for the server
@@ -78,10 +94,10 @@ address and the last figure, and a Keychain access group
 3. You choose a workspace and confirm. The page hands the app a one-time code
    (two minutes, single use).
 4. The app trades the code and its PKCE verifier for an API token with read,
-   log and approve scopes, and keeps it in the Keychain (this device only).
+   log, approve and admin scopes, and keeps it in the Keychain (this device only).
 
 The token appears under **Settings → API** on the web as "Ledger for iOS · <device>"
-and can be revoked there. Signing out in the app revokes it too.
+and can be revoked there. Signing out in the app revokes it too, if the server can be reached.
 
 ## Push notifications
 

@@ -41,6 +41,9 @@ final class SignInUITests: XCTestCase {
         // The server's page, in the sign-in sheet.
         let go = app.webViews.buttons["Continue to the app"].firstMatch
         XCTAssertTrue(go.waitForExistence(timeout: 20), "the server's sign-in page")
+        // It waits for its own script before it can be pressed.
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: go)
+        wait(for: [ready], timeout: 20)
         go.tap()
 
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20), "back in, signed in")

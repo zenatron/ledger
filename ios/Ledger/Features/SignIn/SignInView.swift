@@ -13,19 +13,21 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 72)
-                Overline(text: "Household budget")
+                HarmonyBird()
+                    .frame(height: 190)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 28)
                 Text("Ledger")
                     .font(Typeface.display(64))
                     .foregroundStyle(Palette.ink)
                     .padding(.top, 4)
-                Text("Ask before you buy, or record it after — then see where the money went.")
+                Text("Your household's money, kept on your own server.")
                     .font(Typeface.body(18))
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 8)
 
                 Overline(text: "Your server")
-                    .padding(.top, 48)
+                    .padding(.top, 32)
                     .padding(.bottom, 8)
                 TextField("ledger.example.com", text: $server)
                     .font(Typeface.body(18))
@@ -44,6 +46,20 @@ struct SignInView: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(Palette.hairlineStrong, lineWidth: 1)
                     )
+
+                if server.lowercased().hasPrefix("http://") {
+                    Label("Not encrypted. Use http only for a server on your own network.", systemImage: "lock.open")
+                        .font(Typeface.body(14))
+                        .foregroundStyle(Palette.pending)
+                        .padding(.top, 10)
+                }
+
+                if session.tokenLeftBehind {
+                    Text("Signed out here, but your server couldn't be told. To cancel this phone's access, revoke it on the web under Settings → API.")
+                        .font(Typeface.body(15))
+                        .foregroundStyle(Palette.pending)
+                        .padding(.top, 10)
+                }
 
                 if let errorText {
                     Text(errorText)
@@ -66,7 +82,7 @@ struct SignInView: View {
 
                 Text("You'll sign in on your server's page with your passkey, as you do on the web. The app then holds a token you can revoke under Settings → API.")
                     .font(Typeface.body(14))
-                    .foregroundStyle(Palette.ink4)
+                    .foregroundStyle(Palette.ink3)
                     .padding(.top, 16)
             }
             .padding(.horizontal, 24)
@@ -117,7 +133,7 @@ struct SignInView: View {
 
     static func checkReachable(_ base: URL) async throws {
         do {
-            let (_, response) = try await URLSession.shared.data(from: base.appending(path: "healthz"))
+            let (_, response) = try await Net.session.data(from: base.appending(path: "healthz"))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 throw APIError.rejected("That server didn't answer like Ledger does.")
             }

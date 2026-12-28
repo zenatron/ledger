@@ -144,7 +144,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        #if DEBUG
         print("push: registration failed: \(error.localizedDescription)")
+        #endif
     }
 
     // Foreground: show it anyway (it's usually someone else's request), and refresh.
@@ -175,7 +177,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// Receives the home-screen quick action while the app is already running.
+/// Receives the home-screen quick action while the app is already running, and
+/// covers the app as it leaves the screen.
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     static let newPurchase = "sh.pvi.ledger.new"
 
@@ -183,5 +186,27 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         guard shortcutItem.type == Self.newPurchase else { return false }
         Push.shared.pendingCompose = true
         return true
+    }
+
+    /// iOS photographs the app as it goes to the background, keeps the picture on
+    /// disk and shows it in the app switcher. It gets blank paper: a window of its
+    /// own, because sheets sit above anything drawn in the app's.
+    private var cover: UIWindow?
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.backgroundColor = UIColor(Palette.paper)
+        window.overrideUserInterfaceStyle = scene.windows.first?.traitCollection.userInterfaceStyle ?? .unspecified
+        window.isHidden = false
+        window.layoutIfNeeded()
+        cover = window
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        cover?.isHidden = true
+        cover = nil
     }
 }

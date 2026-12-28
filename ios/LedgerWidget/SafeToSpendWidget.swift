@@ -70,7 +70,7 @@ struct Provider: TimelineProvider {
         var req = URLRequest(url: base.appending(path: "api/v1/safe-to-spend"), timeoutInterval: 15)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
+        guard let (data, response) = try? await Net.session.data(for: req),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let w = try? JSONDecoder().decode(Wire.self, from: data) else { return nil }
         var cal = Calendar(identifier: .gregorian)

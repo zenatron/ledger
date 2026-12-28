@@ -76,6 +76,7 @@ targets:
       - path: Ledger/Design/Typography.swift
       - path: Ledger/Shared/WidgetBridge.swift
       - path: Ledger/Networking/Keychain.swift
+      - path: Ledger/Networking/Net.swift
       - path: Ledger/Resources/Fonts
         buildPhase: resources
     info:

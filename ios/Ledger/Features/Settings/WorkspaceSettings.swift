@@ -20,7 +20,7 @@ struct MembersScreen: View {
                 if let p = page {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "People", count: p.members.count)
-                        CardStack {
+                        CardStack(inset: 72) {
                             ForEach(p.members) { m in
                                 Button { if p.isOwner { editing = m.id } } label: { memberRow(m, p) }
                                     .buttonStyle(RowPressStyle())
@@ -219,12 +219,12 @@ struct CategoriesScreen: View {
                                 .foregroundStyle(Palette.ink3)
                                 .padding(.horizontal, 4)
                         } else {
-                            CardStack { ForEach(p.custom) { row($0, editable: p.isOwner) } }
+                            CardStack(inset: 52) { ForEach(p.custom) { row($0, editable: p.isOwner) } }
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Built-in", count: p.builtIn.count)
-                        CardStack { ForEach(p.builtIn) { row($0, editable: false) } }
+                        CardStack(inset: 52) { ForEach(p.builtIn) { row($0, editable: false) } }
                     }
                     if !p.isOwner {
                         Text("Only an owner can add or change categories.")
@@ -429,23 +429,9 @@ struct SecurityLogScreen: View {
                     if events.isEmpty {
                         Text("Nothing logged yet.").font(Typeface.body(15)).foregroundStyle(Palette.ink3)
                     } else {
-                        CardStack {
-                            ForEach(events) { e in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(e.text).font(Typeface.body(15)).foregroundStyle(Palette.ink)
-                                        Spacer(minLength: 8)
-                                        Text(e.at.formatted(.relative(presentation: .named)))
-                                            .font(Typeface.body(12))
-                                            .foregroundStyle(Palette.ink3)
-                                    }
-                                    Text([e.device, e.ip].compactMap { $0 }.joined(separator: " · "))
-                                        .font(Typeface.body(13))
-                                        .foregroundStyle(e.mismatch ? Palette.pending : Palette.ink3)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                            }
+                        ForEach(days(events), id: \.day) { day, list in
+                            Overline(text: day).padding(.horizontal, 4).padding(.top, 14)
+                            CardStack(inset: 60) { ForEach(list) { row($0) } }
                         }
                     }
                 } else if let errorText {
@@ -461,6 +447,39 @@ struct SecurityLogScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    /// Newest first, as they come, under the day each happened.
+    private func days(_ events: [SecurityEvent]) -> [(day: String, events: [SecurityEvent])] {
+        let cal = Calendar.current
+        var out: [(day: String, events: [SecurityEvent])] = []
+        for e in events {
+            let name = cal.isDateInToday(e.at) ? "Today" : cal.isDateInYesterday(e.at) ? "Yesterday"
+                : e.at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+            if out.last?.day == name { out[out.count - 1].events.append(e) } else { out.append((name, [e])) }
+        }
+        return out
+    }
+
+    private func row(_ e: SecurityEvent) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: e.symbol)
+                .font(.system(size: 16))
+                .foregroundStyle(e.mismatch ? Palette.pending : Palette.ink3)
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(e.text).font(Typeface.body(16)).foregroundStyle(Palette.ink)
+                Text([e.at.formatted(date: .omitted, time: .shortened), e.device, e.ip].compactMap { $0 }.joined(separator: " · "))
+                    .font(Typeface.body(13))
+                    .monospacedDigit()
+                    .foregroundStyle(e.mismatch ? Palette.pending : Palette.ink3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
     }
 
     private func load() async {
@@ -487,6 +506,18 @@ nonisolated struct SecurityEvent: Decodable, Sendable, Identifiable {
     let device: String?
     let mismatch: Bool
     let ip: String?
+
+    var symbol: String {
+        if mismatch { return "exclamationmark.triangle" }
+        return switch action.split(separator: ".").first {
+        case "auth", "session": "person.badge.key"
+        case "member", "invite": "person.2"
+        case "api_token": "key"
+        case "bank": "building.columns"
+        case "ntfy": "bell"
+        default: "slider.horizontal.3"
+        }
+    }
 }
 
 // MARK: appearance

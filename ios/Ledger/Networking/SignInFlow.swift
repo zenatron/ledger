@@ -50,7 +50,7 @@ struct SignInFlow {
         req.httpBody = try JSONEncoder().encode(["code": code, "code_verifier": verifier])
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await URLSession.shared.data(for: req)
+            (data, response) = try await Net.session.data(for: req)
         } catch {
             throw APIError.transport(error)
         }
@@ -63,7 +63,8 @@ struct SignInFlow {
 
     private static func randomURLSafe(bytes: Int) -> String {
         var buf = [UInt8](repeating: 0, count: bytes)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes, &buf)
+        // Without real randomness the code exchange protects nothing, so don't start one.
+        precondition(SecRandomCopyBytes(kSecRandomDefault, bytes, &buf) == errSecSuccess)
         return Data(buf).base64URLEncoded
     }
 }

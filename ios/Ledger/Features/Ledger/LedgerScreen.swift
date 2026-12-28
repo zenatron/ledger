@@ -73,6 +73,12 @@ struct LedgerScreen: View {
                         Text(blank ? "Nothing in the ledger yet." : "Nothing matches that.")
                             .font(Typeface.body(16))
                             .foregroundStyle(Palette.ink3)
+                        if blank {
+                            Text("Tap + to log what you buy, or to ask first.")
+                                .font(Typeface.body(14))
+                                .foregroundStyle(Palette.ink3)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 20)

@@ -107,8 +107,16 @@ struct APIClient: Sendable {
                                     contentType: "multipart/form-data; boundary=\(boundary)"))
     }
 
-    func signOut() async {
-        _ = try? await raw("auth/token", method: "DELETE")
+    /// Whether the server let go of the token: it said so, or already had.
+    func signOut() async -> Bool {
+        do {
+            _ = try await raw("auth/token", method: "DELETE")
+            return true
+        } catch APIError.unauthorized {
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func decode<T: Decodable>(_ data: Data) throws -> T {
@@ -145,7 +153,7 @@ struct APIClient: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: req)
+            (data, response) = try await Net.session.data(for: req)
         } catch {
             throw APIError.transport(error)
         }

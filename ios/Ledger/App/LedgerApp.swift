@@ -8,6 +8,7 @@ struct LedgerApp: App {
 
     init() {
         Typeface.configureNavigationBars()
+        Net.dropOldCache()
     }
 
     var body: some Scene {
@@ -108,7 +109,7 @@ struct Unreachable: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            CategoryTile(emoji: nil, symbol: "wifi.slash", size: 64)
+            HarmonyBird(mood: .asleep).frame(height: 170)
             Text("Can't reach your server")
                 .font(Typeface.display(24))
                 .foregroundStyle(Palette.ink)

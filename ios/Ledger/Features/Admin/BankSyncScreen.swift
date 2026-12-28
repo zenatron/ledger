@@ -63,9 +63,8 @@ struct BankSyncScreen: View {
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline))
 
             if !p.secretsConfigured {
-                Text("Bank sync is off on this server. It needs SECRETS_KEY set, so the bank credential is always stored encrypted.")
-                    .font(Typeface.body(14))
-                    .foregroundStyle(Palette.deny)
+                EmptyCard(art: "statements", title: "Switched off on your server",
+                          text: "Bank details are only ever stored encrypted, so the server needs a SECRETS_KEY first. Whoever runs it can set one.")
             }
             if let note { Text(note).font(Typeface.body(14)).foregroundStyle(Palette.ink2) }
             if let errorText { Text(errorText).font(Typeface.body(14)).foregroundStyle(Palette.deny) }
@@ -78,7 +77,7 @@ struct BankSyncScreen: View {
                     .font(Typeface.body(16, .semibold))
             }
 
-            rules(p)
+            if p.secretsConfigured || !p.rules.isEmpty { rules(p) }
 
             if !p.runs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {

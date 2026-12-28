@@ -314,10 +314,6 @@ struct NewPurchaseSheet: View {
         return t.isEmpty ? nil : t
     }
 
-    private var currencySymbol: String {
-        Format.money(0, me.workspace.currency).filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
-    }
-
     /// Type or dictate it in one go — "23 on lunch at Chipotle" — and the
     /// fields fill themselves. The server's own parser; nothing is saved.
     private var describeLine: some View {
@@ -373,42 +369,10 @@ struct NewPurchaseSheet: View {
     }
 
     private var amountField: some View {
-        // The longer the figure, the smaller it's written, so it stays on the slip.
-        let size: CGFloat = amount.count <= 7 ? 56 : amount.count <= 9 ? 42 : 30
-        return HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(currencySymbol)
-                .font(Typeface.display(size * 0.6))
-                .foregroundStyle(Palette.ink3)
-                .fixedSize()
-                .accessibilityHidden(true)
-            // The text sets the width: a field alone keeps room for its placeholder.
-            Text(amount.isEmpty ? "0.00" : amount)
-                .font(Typeface.display(size))
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .hidden()
-                .accessibilityHidden(true)
-                .overlay(alignment: .leading) { amountEntry(size).padding(.trailing, -12) }
+        AmountEntry(amount: $amount, currency: me.workspace.currency) {
+            TextField("0.00", text: $amount).focused($focus, equals: .amount)
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
         .onTapGesture { focus = .amount }
-    }
-
-    private func amountEntry(_ size: CGFloat) -> some View {
-        TextField("0.00", text: $amount)
-            .font(Typeface.display(size))
-            .monospacedDigit()
-            .foregroundStyle(Palette.ink)
-            .keyboardType(.decimalPad)
-            .focused($focus, equals: .amount)
-            .onChange(of: amount) { _, v in
-                let clean = Self.sanitize(v)
-                if clean != v { amount = clean }
-            }
-            .accessibilityLabel("Amount")
     }
 
     private var photoRow: some View {

@@ -17,6 +17,9 @@ final class Session {
 
     private(set) var phase: Phase = .restoring
     private(set) var api: APIClient?
+    /// Signed out while the server couldn't be reached, so its copy of the token
+    /// still works until someone revokes it there.
+    private(set) var tokenLeftBehind = false
     var lastServer: String = UserDefaults.standard.string(forKey: Keys.server) ?? ""
 
     private enum Keys {
@@ -75,6 +78,7 @@ final class Session {
         UserDefaults.standard.set(lastServer, forKey: Keys.server)
         WidgetBridge.server = lastServer
         self.api = api
+        tokenLeftBehind = false
         withAnimation(.easeOut(duration: 0.24)) { phase = .ready(me) }
         await Push.shared.syncWithServer()
     }
@@ -86,8 +90,9 @@ final class Session {
 
     /// Revoke this device's token on the server, then forget it here.
     func signOut() async {
-        await api?.signOut()
+        let revoked = await api?.signOut() ?? true
         forget()
+        tokenLeftBehind = !revoked
     }
 
     /// Called when the server says the token no longer works.

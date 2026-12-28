@@ -41,10 +41,20 @@ struct RecurringSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    FormArt {
+                        let category = plan.categories.first { $0.id == categoryId }
+                        ServiceMark(label: itemName, emoji: category?.icon, size: 72)
+                    }
                     MoneyField(amount: $amount, currency: me.workspace.currency, focus: $amountFocused)
-                        .padding(.top, 8)
-                    LineField(placeholder: "What is it? A streaming service…", text: $itemName, large: true)
-                        .padding(.top, 8)
+                    LineField(placeholder: "What is it? A streaming service…", text: $itemName, large: true, centered: true)
+                    if let yearly {
+                        Text(yearly)
+                            .font(Typeface.body(15))
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.ink3)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 12)
+                    }
 
                     ScheduleEditor(schedule: $schedule, me: me).padding(.top, 24)
 
@@ -151,6 +161,14 @@ struct RecurringSheet: View {
     }
 
     private var startsInPast: Bool { me.ymd(schedule.start) < me.ymd(.now) }
+
+    /// What it adds up to, which is easy to miss in a small monthly figure.
+    private var yearly: String? {
+        let minor = MoneyField.minor(amount, me.workspace.currency)
+        guard minor > 0, schedule.timesAYear > 1 else { return nil }
+        let year = Int((Double(minor) * schedule.timesAYear).rounded())
+        return "About \(Format.money(year, me.workspace.currency)) a year"
+    }
 
     private var submitTitle: String {
         isCreate ? "Add recurring charge" : isRestart ? "Start it again" : "Save changes"

@@ -174,17 +174,9 @@ struct PurchaseDetailScreen: View {
             if hasPhoto {
                 photos.padding(.top, 20)
             } else {
-                ServiceMark(label: ServiceMark.known(item.merchantName, item.itemName), emoji: item.category?.icon, symbol: "bag",
-                            tint: item.category?.color.map { Palette.tint($0) }, size: 84)
-                    .padding(.top, 28)
+                mark.padding(.top, 28)
             }
-            editableName {
-                Text(item.itemName)
-                    .font(Typeface.display(28, relativeTo: .title))
-                    .foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 18)
+            editableName { itemName }.padding(.top, 18)
             SplitFigure(minor: item.amountMinor, currency: item.currency)
             if let note = item.note, !note.isEmpty { quote(note).padding(.top, 14) }
             if let detail, let effect = RequestEffect(detail) {
@@ -262,17 +254,19 @@ struct PurchaseDetailScreen: View {
 
     // MARK: masthead
 
+    private var mark: some View {
+        ServiceMark(label: ServiceMark.known(item.merchantName, item.itemName), emoji: item.category?.icon, symbol: "bag",
+                    tint: item.category?.color.map { Palette.tint($0) }, size: 84)
+    }
+
+    /// The same page as the request it may have been, with its state where the
+    /// person asking stood.
     private var masthead: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             chip
-            Text(Format.money(detail?.finalAmountMinor ?? item.amountMinor, item.currency))
-                .font(Typeface.display(64))
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.top, 14)
-                .contentTransition(.numericText())
+            mark.padding(.top, 24)
+            editableName { itemName }.padding(.top, 18)
+            SplitFigure(minor: detail?.finalAmountMinor ?? item.amountMinor, currency: item.currency)
                 .contextMenu {
                     Button {
                         UIPasteboard.general.string = Format.money(item.amountMinor, item.currency)
@@ -282,20 +276,20 @@ struct PurchaseDetailScreen: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                 }
-            editableName { itemName }
-            .padding(.top, 10)
             Text(byline)
                 .font(Typeface.body(15))
                 .foregroundStyle(Palette.ink3)
-                .padding(.top, 6)
+                .multilineTextAlignment(.center)
+                .padding(.top, 8)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var itemName: some View {
         Text(item.itemName)
-            .font(Typeface.body(20, .medium))
-            .foregroundStyle(Palette.ink2)
-            .multilineTextAlignment(.leading)
+            .font(Typeface.display(28, relativeTo: .title))
+            .foregroundStyle(Palette.ink)
+            .multilineTextAlignment(.center)
     }
 
     /// The web's chip: the state's word. A waiting request has its own heading instead.

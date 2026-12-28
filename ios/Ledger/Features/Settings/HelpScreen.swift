@@ -16,7 +16,7 @@ struct HelpScreen: View {
                     ForEach(gs, id: \.label) { g in
                         VStack(alignment: .leading, spacing: 10) {
                             Overline(text: g.label).padding(.horizontal, 4)
-                            CardStack {
+                            CardStack(inset: 72) {
                                 ForEach(g.sections, id: \.id) { s in section(s) }
                             }
                         }

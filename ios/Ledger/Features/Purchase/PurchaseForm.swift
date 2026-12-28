@@ -42,6 +42,16 @@ struct PurchaseForm: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch kind {
                     case .complete, .refund:
+                        FormArt {
+                            ServiceMark(label: ServiceMark.known(detail.item.merchantName, detail.item.itemName),
+                                        emoji: detail.item.category?.icon, symbol: "bag", size: 64)
+                        }
+                        .frame(height: 80)
+                        Text(detail.item.itemName ?? detail.item.merchantName ?? "This purchase")
+                            .font(Typeface.body(17))
+                            .foregroundStyle(Palette.ink2)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
                         MoneyField(amount: $amount, currency: currency, prefix: kind == .refund ? "−" : "",
                                    color: kind == .refund ? Palette.info : Palette.ink, focus: $amountFocused)
                         if kind == .complete {

@@ -81,7 +81,7 @@ struct BudgetSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .paperBackground()
-            .navigationTitle(preset == nil ? "New Budget" : "Change Budget")
+            .navigationTitle(preset == nil ? "New budget" : "Change budget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -119,7 +119,9 @@ struct BudgetSheet: View {
         HStack {
             Text(title).foregroundStyle(Palette.ink3)
             Spacer()
-            Picker(title, selection: selection, content: content).tint(Palette.ink)
+            Picker(title, selection: selection, content: content)
+                .tint(Palette.ink)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the menu's label can't grow taller
         }
         .font(Typeface.body(17))
         .padding(.vertical, 6)
