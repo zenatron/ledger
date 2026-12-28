@@ -38,14 +38,15 @@ export interface LedgerAnswer {
 	unmatched?: boolean;
 }
 
-const DAY_MS = 86_400_000;
-
 function timeToPeriod(tp: TimePeriod, now: Date, tz: string, weekStartDay: number): Period {
 	if (tp.type === 'week') {
 		// Stepped from today so "this week" is the week containing it, on the
 		// workspace's own week-start convention — the same one the analytics
 		// screens page by.
-		const base = calDateInZone(new Date(now.getTime() + (tp.weekOffset ?? 0) * 7 * DAY_MS), tz);
+		// By calendar days: a clock change must not move the answer a week.
+		const t = calDateInZone(now, tz);
+		const then = new Date(Date.UTC(t.y, t.m - 1, t.d + (tp.weekOffset ?? 0) * 7));
+		const base = { y: then.getUTCFullYear(), m: then.getUTCMonth() + 1, d: then.getUTCDate() };
 		return weekPeriod(base, weekStartDay);
 	}
 	const date = tp.month ? { y: tp.year, m: tp.month, d: 1 } : { y: tp.year, m: 7, d: 1 };
@@ -102,7 +103,10 @@ export async function ledgerAnswer(
 				const needle = parsed.category.toLowerCase();
 				const matched = categories.filter((c) => c.name.toLowerCase().includes(needle));
 				if (matched.length === 0) {
-					return missed(`No spending found for "${parsed.category}" ${phrase}`);
+					// It may be a shop or an item, so don't say nothing was spent on it.
+					return missed(
+						`No spending is filed under a category like "${parsed.category}" ${phrase}`
+					);
 				}
 				const sum = matched.reduce((s, c) => s + c.totalMinor, 0n);
 				return say(`${fmt(sum)} spent on ${matched.map((c) => c.name).join(', ')} ${phrase}`, {
@@ -222,7 +226,7 @@ export async function ledgerAnswer(
 			const top = entries
 				.flatMap((e) => (e.kind === 'purchase' && e.amountMinor > 0n ? [e] : []))
 				.sort((a, b) => (b.amountMinor > a.amountMinor ? 1 : -1))
-				.slice(0, Number(/\btop (\d)\b/i.exec(raw)?.[1]) || 3);
+				.slice(0, Number(/\btop (\d+)\b/i.exec(raw)?.[1]) || 3);
 			const phrase = periodPhrase(parsed.period);
 			if (top.length === 0) return say(`Nothing bought ${phrase}.`, { target: 'purchases' });
 			const list = top.map((p) => `${p.itemName} ${fmt(p.amountMinor)}`);

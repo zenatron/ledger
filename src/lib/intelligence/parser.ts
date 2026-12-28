@@ -209,7 +209,7 @@ function resolvePeriod(input: string, now: Date, zone?: string): TimePeriod {
 
 	// Standalone month name: "june", "december"
 	const bareMonthMatch = lower.match(
-		/\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b/
+		/\b(january|february|march|april|may(?! (?:i|we)\b)|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b/
 	);
 	if (bareMonthMatch && MONTHS[bareMonthMatch[1]]) {
 		const m = MONTHS[bareMonthMatch[1]];
@@ -257,6 +257,15 @@ function resolvePeriod(input: string, now: Date, zone?: string): TimePeriod {
 
 	// Default: this month
 	return { type: 'month', month: currentMonth, year: currentYear, label: 'this month' };
+}
+
+/** "4,800" and "1.2k" as plain digits. A "401k" is an account, not an amount. */
+export function plainAmounts(text: string): string {
+	return text
+		.replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+		.replace(/(?<![\w.])(?!401k)(\d+(?:\.\d+)?)k\b/g, (_, n) =>
+			String(Math.round(+n * 100_000) / 100)
+		);
 }
 
 function extractAmount(lower: string): { amount: number; monthly: boolean } | null {
@@ -435,7 +444,7 @@ function parseLookup(lower: string, now: Date, zone?: string): LookupQuery | nul
  * own zone is the right one there.
  */
 export function parse(input: string, now: Date = new Date(), zone?: string): ParsedIntent {
-	const lower = input.toLowerCase().trim();
+	const lower = plainAmounts(input.toLowerCase().trim());
 	if (!lower) return { intent: 'unknown', raw: input };
 
 	// Navigate: "show me analytics", "go to buckets", "open settings"
@@ -517,7 +526,7 @@ export function parse(input: string, now: Date = new Date(), zone?: string): Par
 			if (before) source = before[1].trim();
 		}
 		// "create a new income" leaves the articles behind as the "name".
-		if (FILLER_WORDS.has(source)) source = '';
+		if (FILLER_WORDS.has(source) || /^[\d.$ ]+$/.test(source)) source = '';
 		if (/\bsalary\b/.test(lower) && !source) source = 'Salary';
 
 		return {

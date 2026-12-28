@@ -392,10 +392,22 @@ describe('ask', () => {
 		const model = scripted([null]);
 		const out = await ask(
 			await s.contextFor(s.ws.ownerMemberId),
+			{ query: 'how much money did we blow on takeout', history: [] },
+			fakes(model.assist)
+		);
+		expect(model.rounds).toHaveLength(1);
+		expect(out).toMatchObject({ intent: 'spending_query', via: 'ledger' });
+	});
+
+	it('does not answer a different question when the model fails', async () => {
+		const s = await seed();
+		const model = scripted([null]);
+		const out = await ask(
+			await s.contextFor(s.ws.ownerMemberId),
 			{ query: why, history: [] },
 			fakes(model.assist)
 		);
-		expect(out).toMatchObject({ intent: 'spending_query', via: 'ledger' });
+		expect(out).toMatchObject({ intent: 'unknown' });
 	});
 
 	it('mentions connecting a model only where there is none', async () => {
