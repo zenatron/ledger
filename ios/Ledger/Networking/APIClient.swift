@@ -66,8 +66,10 @@ struct APIClient: Sendable {
         try decode(await raw(path, method: "POST", json: body.map { try JSONEncoder().encode($0) }))
     }
 
-    func post<T: Decodable & Sendable, B: Encodable>(_ path: String, json: B) async throws -> T {
-        try decode(await raw(path, method: "POST", json: try JSONEncoder().encode(json)))
+    /// `timeout` is for the one call that may sit on a slow answer (Harmony).
+    func post<T: Decodable & Sendable, B: Encodable>(_ path: String, json: B, timeout: TimeInterval? = nil) async throws -> T {
+        try decode(await raw(path, method: "POST", body: try JSONEncoder().encode(json), contentType: "application/json",
+                             timeout: timeout))
     }
 
     func delete(_ path: String, json: [String: String]? = nil) async throws {
@@ -134,12 +136,14 @@ struct APIClient: Sendable {
     }
 
     private func raw(
-        _ path: String, method: String, query: [URLQueryItem] = [], body: Data?, contentType: String?
+        _ path: String, method: String, query: [URLQueryItem] = [], body: Data?, contentType: String?,
+        timeout: TimeInterval? = nil
     ) async throws -> Data {
         var url = baseURL.appending(path: "api/v1/\(path)")
         if !query.isEmpty { url.append(queryItems: query) }
         var req = URLRequest(url: url)
         req.httpMethod = method
+        if let timeout { req.timeoutInterval = timeout }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {

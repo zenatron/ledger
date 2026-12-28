@@ -67,4 +67,16 @@ final class HarmonyUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Coming in each month'")).firstMatch
             .waitForExistence(timeout: 10), "the page didn't load")
     }
+
+    func testStartsANewConversation() {
+        openHarmony()
+        XCTAssertFalse(app.buttons["New conversation"].exists)
+        ask("go to income")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open Income'")).firstMatch
+            .waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textFields["Ask a follow-up…"].exists)
+        app.buttons["New conversation"].tap()
+        XCTAssertTrue(app.staticTexts["Ask about your money"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["New conversation"].exists)
+    }
 }

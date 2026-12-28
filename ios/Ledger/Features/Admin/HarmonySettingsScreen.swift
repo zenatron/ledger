@@ -87,7 +87,7 @@ struct HarmonySettingsScreen: View {
             Text(on ? "AI assistance is on" : "AI assistance is off")
                 .font(Typeface.display(22, relativeTo: .title3))
                 .foregroundStyle(Palette.ink)
-            Text(on ? "A model helps with the fuzzy parts." : "Harmony still answers, from your own figures.")
+            Text(on ? "A model helps with questions and changes." : "Harmony still answers, from your own figures.")
                 .font(Typeface.body(14))
                 .foregroundStyle(Palette.ink3)
         }
@@ -99,7 +99,7 @@ struct HarmonySettingsScreen: View {
     private func modelForm(_ p: HarmonySettingsPage) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Overline(text: "AI assistance").padding(.horizontal, 4)
-            Text("Harmony works on plain arithmetic and pattern matching. A model can help with the fuzzy parts; every suggestion is checked against the app's own options, and it never decides a figure.")
+            Text("Without a model, Harmony works on plain arithmetic and pattern matching. With one, it can answer more kinds of question, look things up and get changes ready. It reads figures from the ledger, and nothing changes until you confirm.")
                 .font(Typeface.body(13))
                 .foregroundStyle(Palette.ink3)
                 .padding(.horizontal, 4)
@@ -172,7 +172,7 @@ struct HarmonySettingsScreen: View {
     private var modeHint: String {
         switch mode {
         case "local": "A model on your own machine over the Ollama API. Nothing leaves your server."
-        case "external": "Any OpenAI-compatible API. Text you send is processed by a third party, so use this only if you're comfortable with that trade."
+        case "external": "Any OpenAI-compatible API. Your questions, and the ledger details needed to answer them, are processed by a third party, so use this only if you're comfortable with that trade."
         default: "Off. Harmony uses its own deterministic parsing, and no model is called."
         }
     }

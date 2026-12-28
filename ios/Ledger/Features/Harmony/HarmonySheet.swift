@@ -21,9 +21,9 @@ struct HarmonyButton: View {
     }
 }
 
-/// Ask about the household's money in plain words. The web assistant's own
-/// answers (the server's deterministic parser first, the optional model only
-/// to narrate its figures), and its proposals, which you confirm here.
+/// Ask about the household's money in plain words, and follow up. The server
+/// answers (from the ledger alone, or with the household's model when one is
+/// connected); whatever would change something waits here to be confirmed.
 struct HarmonySheet: View {
     let me: Me
 
@@ -31,10 +31,13 @@ struct HarmonySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerAccent) private var accent
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var query = ""
     @State private var turns: [Turn] = []
-    @State private var asking = false
+    /// The question still out, and the call carrying it.
+    @State private var asking: (turn: Turn.ID, call: Task<Void, Never>)?
     @State private var mood = HarmonyBird.Mood.idle
+    @State private var scroll: Scroll?
     @FocusState private var focused: Bool
 
     struct Turn: Identifiable {
@@ -42,16 +45,30 @@ struct HarmonySheet: View {
         let question: String
         var reply: HarmonyReply?
         var failed: String?
+        /// The older single proposal: what confirming it said, or why it didn't.
         var done: String?
+        var refused: String?
         var acting = false
+        var actions: [ActionState] = []
     }
 
+    private struct Scroll: Equatable {
+        let turn: UUID
+        let anchor: UnitPoint
+        var tick = UUID()
+    }
+
+    /// Each of these is answered with or without a model.
     private static let suggestions = [
         "How much is safe to spend?",
         "What did we spend this month?",
-        "Net position this month",
-        "Spending on groceries this week"
+        "Spending on groceries this week",
+        "Log 12 on lunch"
     ]
+
+    private var working: Bool {
+        turns.contains { $0.acting || $0.actions.contains(.working) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -59,41 +76,50 @@ struct HarmonySheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if turns.isEmpty { intro }
-                        ForEach($turns) { $turn in
-                            turnView($turn).id(turn.id)
+                        ForEach(turns) { turn in
+                            turnView(turn).id(turn.id)
                         }
                     }
                     .padding(20)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                // To the question, then to its answer, then to what confirming did.
-                .onChange(of: [turns.count, turns.count { $0.reply != nil || $0.failed != nil }, turns.count { $0.done != nil }]) {
-                    if let last = turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                .onChange(of: scroll) {
+                    guard let scroll else { return }
+                    withAnimation(still ? nil : .default) { proxy.scrollTo(scroll.turn, anchor: scroll.anchor) }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     // Once you're talking, Harmony stands on the edge of the ask bar.
-                    if !turns.isEmpty, !typeSize.isAccessibilitySize, !focused {
+                    // With slips to confirm she steps out, so she covers none of them.
+                    if !turns.isEmpty, turns.last?.actions.isEmpty != false, !typeSize.isAccessibilitySize, !focused {
                         HarmonyBird(mood: mood)
                             .frame(width: 92, height: 92)
                             .padding(.leading, 12)
                             .padding(.bottom, -14)
                             .zIndex(1)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                            .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
                     askBar
                 }
-                .animation(.snappy(duration: 0.3), value: turns.isEmpty)
-                .animation(.easeOut(duration: 0.2), value: focused)
+                .animation(still ? nil : .snappy(duration: 0.3), value: turns.isEmpty)
+                .animation(still ? nil : .easeOut(duration: 0.2), value: focused)
             }
             .paperBackground()
             .navigationTitle("Harmony")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !turns.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("New conversation", systemImage: "square.and.pencil", action: startOver)
+                            .disabled(working)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .onDisappear { asking?.call.cancel() }
     }
 
     private var intro: some View {
@@ -108,12 +134,15 @@ struct HarmonySheet: View {
                 .font(Typeface.display(24, relativeTo: .title2))
                 .foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("Spending by month, week or category, what's safe to spend, your net position. It can set up a bucket, add income or set a budget too, and you confirm before anything changes.")
+            Text("Ask what you've spent, what's safe to spend or where you stand. Or have a purchase logged, income added, a bucket started or a budget set.")
                 .font(Typeface.body(15))
                 .foregroundStyle(Palette.ink2)
+            Text("If your household has connected a model, you can ask about much more, follow up, and have other changes got ready. Nothing changes until you confirm.")
+                .font(Typeface.body(15))
+                .foregroundStyle(Palette.ink3)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: big ? 1 : 2), spacing: 14) {
                 ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { i, s in
-                    Button { Task { await ask(s) } } label: {
+                    Button { ask(s) } label: {
                         Text(s)
                             .font(Typeface.body(15, .medium))
                             .foregroundStyle(Palette.ink)
@@ -132,12 +161,10 @@ struct HarmonySheet: View {
         }
     }
 
-    @ViewBuilder
-    private func turnView(_ turn: Binding<Turn>) -> some View {
-        let t = turn.wrappedValue
+    private func turnView(_ t: Turn) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Spacer(minLength: 48)
+                Spacer(minLength: typeSize.isAccessibilitySize ? 12 : 48)
                 Text(t.question)
                     .font(Typeface.body(16))
                     .foregroundStyle(Palette.paper)
@@ -145,50 +172,54 @@ struct HarmonySheet: View {
                     .padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.ink))
                     .rotationEffect(.degrees(0.8))
+                    .accessibilityLabel("You asked: \(t.question)")
             }
             if let r = t.reply {
-                replyCard(r, turn: turn)
+                replyCard(r, turn: t)
+                ForEach(Array(r.actions.enumerated()), id: \.offset) { i, action in
+                    ActionSlip(
+                        action: action,
+                        state: t.actions.indices.contains(i) ? t.actions[i] : .ready,
+                        confirm: { confirm(i, of: t.id) },
+                        set: { state in update(t.id) { $0.actions[i] = state } },
+                        open: open)
+                }
             } else if let f = t.failed {
                 Text(f).font(Typeface.body(15)).foregroundStyle(Palette.deny)
+                if t.id == turns.last?.id {
+                    Button("Ask again", systemImage: "arrow.clockwise") {
+                        turns.removeLast()
+                        ask(t.question)
+                    }
+                    .buttonStyle(OutlineButtonStyle(tint: accent))
+                    .font(Typeface.body(15, .semibold))
+                }
             } else {
-                Text("Looking through the ledger…")
-                    .font(Typeface.body(15))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.leading, 4)
+                Waiting(cancel: cancel)
             }
         }
     }
 
-    /// The answer on a torn-off slip. A change she proposes waits under the
-    /// perforation until you confirm it.
-    private func replyCard(_ r: HarmonyReply, turn: Binding<Turn>) -> some View {
-        let t = turn.wrappedValue
+    /// The answer on a torn-off slip. An older kind of proposal waits under the
+    /// perforation; the newer changes get slips of their own below.
+    private func replyCard(_ r: HarmonyReply, turn t: Turn) -> some View {
         let proposes = t.done == nil && r.propose != nil && r.propose?.intent != "navigate"
         return VStack(alignment: .leading, spacing: 12) {
             Text(r.answer)
                 .font(Typeface.body(17))
+                .lineSpacing(2)
                 .foregroundStyle(Palette.ink)
                 .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail = r.detail, !detail.isEmpty {
                 VStack(spacing: 0) {
-                    ForEach(Array(detail.enumerated()), id: \.offset) { i, d in
+                    ForEach(Array(detail.enumerated()), id: \.offset) { _, d in
                         SlipRule()
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Text(d.label).font(Typeface.body(15)).foregroundStyle(Palette.ink2).lineLimit(1)
-                                Spacer()
-                                figure(d.amountMinor)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(d.label).font(Typeface.body(15)).foregroundStyle(Palette.ink2)
-                                figure(d.amountMinor)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 9)
+                        SlipLine(label: d.label) { figure(d.amountMinor) }
                     }
                 }
             }
+            if !r.sources.isEmpty || r.via == "model" { provenance(r) }
             if proposes {
                 SlipRule()
                 Text("Nothing changes until you confirm.")
@@ -197,21 +228,12 @@ struct HarmonySheet: View {
             }
             if let done = t.done {
                 SlipRule()
-                HStack(spacing: 12) {
-                    Text("DONE")
-                        .font(.custom("AtkinsonHyperlegible-Bold", fixedSize: 18))
-                        .tracking(2)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.approve, lineWidth: 3))
-                        .rotationEffect(.degrees(-7))
-                        .accessibilityHidden(true)
-                    Text(done).font(Typeface.body(15))
-                }
-                .foregroundStyle(Palette.approve)
-                .transition(.opacity)
+                DoneStamp(text: done)
             } else if let p = r.propose {
-                proposalActions(p, turn: turn)
+                if let refused = t.refused {
+                    Text(refused).font(Typeface.body(15)).foregroundStyle(Palette.deny)
+                }
+                proposalActions(p, turn: t)
             } else if let describe = r.describe {
                 Button {
                     AppRoutes.shared.describe = describe
@@ -221,10 +243,29 @@ struct HarmonySheet: View {
                     .font(Typeface.body(15, .semibold))
             }
         }
-        .padding(18)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SlipShape().fill(Palette.surface).shadow(color: .black.opacity(0.13), radius: 10, y: 5))
+        .slip()
+    }
+
+    /// Where the answer came from, in small print.
+    private func provenance(_ r: HarmonyReply) -> some View {
+        var seen = Set<String>()
+        let looked = r.sources.map(\.label).filter { seen.insert($0).inserted }
+        return VStack(alignment: .leading, spacing: 4) {
+            SlipRule().padding(.bottom, 4)
+            if !looked.isEmpty {
+                Overline(text: "Looked at")
+                ForEach(looked, id: \.self) { label in
+                    Text(label).font(Typeface.body(13)).foregroundStyle(Palette.ink3)
+                }
+            }
+            if r.via == "model" {
+                Text("Written with your household's model.")
+                    .font(Typeface.body(13))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.top, looked.isEmpty ? 0 : 8)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func figure(_ minor: String) -> some View {
@@ -235,7 +276,7 @@ struct HarmonySheet: View {
     }
 
     @ViewBuilder
-    private func proposalActions(_ p: HarmonyProposal, turn: Binding<Turn>) -> some View {
+    private func proposalActions(_ p: HarmonyProposal, turn t: Turn) -> some View {
         if p.intent == "navigate", let target = p.target {
             Button {
                 open(target)
@@ -244,15 +285,15 @@ struct HarmonySheet: View {
                 .font(Typeface.body(15, .semibold))
         } else {
             Button {
-                Task { await execute(p, turn: turn) }
+                execute(p, of: t.id)
             } label: {
                 HStack(spacing: 8) {
-                    if turn.wrappedValue.acting { ProgressView().tint(Palette.paper) }
-                    Text(confirmLabel(p))
+                    if t.acting { ProgressView().tint(Palette.paper) }
+                    Text(t.refused == nil ? confirmLabel(p) : "Try again")
                 }
             }
             .buttonStyle(InkButtonStyle())
-            .disabled(turn.wrappedValue.acting)
+            .disabled(t.acting)
         }
     }
 
@@ -265,23 +306,29 @@ struct HarmonySheet: View {
         }
     }
 
+    /// At the largest sizes only a word fits.
+    private var placeholder: String {
+        if typeSize.isAccessibilitySize { return "Ask…" }
+        return turns.isEmpty ? "Ask Harmony…" : "Ask a follow-up…"
+    }
+
     private var askBar: some View {
         HStack(spacing: 10) {
-            TextField("Ask Harmony…", text: $query, axis: .vertical)
+            TextField(placeholder, text: $query, axis: .vertical)
                 .font(Typeface.body(17))
-                .lineLimit(1...4)
+                .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 4))
                 .focused($focused)
                 .submitLabel(.send)
-                .onSubmit { Task { await ask(query) } }
+                .onSubmit { ask(query) }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Capsule().fill(Palette.surface))
-                .overlay(Capsule().strokeBorder(Palette.hairlineStrong))
-            Button { Task { await ask(query) } } label: {
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.hairlineStrong))
+            Button { ask(query) } label: {
                 Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30)
             }
             .buttonStyle(.glassProminent)
-            .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || asking)
+            .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || asking != nil)
             .accessibilityLabel("Ask")
         }
         .padding(.horizontal, 16)
@@ -300,43 +347,196 @@ struct HarmonySheet: View {
         dismiss()
     }
 
-    private func ask(_ text: String) async {
+    private func update(_ id: Turn.ID, _ change: (inout Turn) -> Void) {
+        guard let i = turns.firstIndex(where: { $0.id == id }) else { return }
+        change(&turns[i])
+    }
+
+    private func announce(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    /// What was said before this question, for a follow-up to lean on. Text
+    /// only; the server keeps the last 12 of 2000 characters, so send no more.
+    private var history: [HarmonyQuestion.Said] {
+        turns.flatMap { t -> [HarmonyQuestion.Said] in
+            guard let r = t.reply else { return [] }
+            let did = [t.done].compactMap { $0 } + t.actions.compactMap {
+                if case .done(let text, _) = $0 { text } else { nil }
+            }
+            return [.init(role: "user", text: String(t.question.prefix(2000))),
+                    .init(role: "assistant", text: String(([r.answer] + did).joined(separator: "\n").prefix(2000)))]
+        }
+        .suffix(12)
+    }
+
+    private func ask(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !asking, let api = session.api else { return }
+        guard !q.isEmpty, asking == nil, let api = session.api else { return }
+        let body = HarmonyQuestion(query: q, history: history)
         query = ""
         // The keyboard goes, so she's seen thinking and the answer has room.
         focused = false
-        asking = true
-        defer { asking = false }
         mood = .thinking
-        turns.append(Turn(question: q))
-        let i = turns.count - 1
-        do {
-            let r: HarmonyReply = try await api.post("harmony", body: ["query": q])
-            turns[i].reply = r
-            mood = .found
-            Haptics.tap()
-        } catch {
-            session.handle(error)
-            turns[i].failed = error.localizedDescription
-            mood = .idle
+        let turn = Turn(question: q)
+        turns.append(turn)
+        scroll = Scroll(turn: turn.id, anchor: .bottom)
+        announce("Looking through the ledger")
+        asking = (turn.id, Task {
+            do {
+                // A model looking things up can take most of a minute.
+                let r: HarmonyReply = try await api.post("harmony", json: body, timeout: 90)
+                guard !Task.isCancelled else { return }
+                asking = nil
+                update(turn.id) {
+                    $0.reply = r
+                    $0.actions = r.actions.map { _ in .ready }
+                }
+                mood = .found
+                Haptics.tap()
+                // From the question down, so a long answer is read from its start.
+                scroll = Scroll(turn: turn.id, anchor: .top)
+                let waiting = r.actions.count
+                announce(waiting == 0 ? r.answer : "\(r.answer) \(waiting) to confirm below.")
+            } catch {
+                guard !Task.isCancelled else { return }
+                asking = nil
+                session.handle(error)
+                update(turn.id) { $0.failed = error.localizedDescription }
+                mood = .idle
+                announce(error.localizedDescription)
+            }
+        })
+    }
+
+    /// Stop waiting, and put the question back to be changed or asked again.
+    private func cancel() {
+        guard let asking else { return }
+        asking.call.cancel()
+        self.asking = nil
+        if let i = turns.firstIndex(where: { $0.id == asking.turn }) {
+            if query.isEmpty { query = turns[i].question }
+            turns.remove(at: i)
+        }
+        mood = .idle
+        announce("Cancelled")
+    }
+
+    private func startOver() {
+        asking?.call.cancel()
+        asking = nil
+        turns = []
+        query = ""
+        mood = .idle
+        announce("New conversation")
+    }
+
+    /// Why a confirmation didn't come back. A lost connection leaves it unknown
+    /// whether the change was made, and trying again could make it twice.
+    private func why(_ error: Error) -> String {
+        if case APIError.transport = error {
+            return "\(error.localizedDescription) It may or may not have gone through, so check before trying again."
+        }
+        return error.localizedDescription
+    }
+
+    private func confirm(_ i: Int, of id: Turn.ID) {
+        guard let api = session.api, let t = turns.first(where: { $0.id == id }),
+              let action = t.reply?.actions[i] else { return }
+        switch t.actions[i] {
+        case .ready where !action.destructive, .checking, .failed: break
+        default: return
+        }
+        focused = false
+        // Before anything is awaited, so there is no button left to tap twice.
+        update(id) { $0.actions[i] = .working }
+        let body = HarmonyConfirmation(proposal: .init(tool: action.tool, args: action.args))
+        Task {
+            do {
+                let r: HarmonyReply = try await api.post("harmony/execute", json: body, timeout: 60)
+                if r.isError || r.intent == "error" {
+                    finish(i, of: id, .failed(r.answer))
+                } else {
+                    finish(i, of: id, .done(r.answer, target: r.target))
+                    Haptics.success()
+                    mood = .found
+                    Push.shared.dataChanged()
+                }
+            } catch {
+                session.handle(error)
+                finish(i, of: id, .failed(why(error)))
+            }
         }
     }
 
-    private func execute(_ p: HarmonyProposal, turn: Binding<Turn>) async {
-        guard let api = session.api else { return }
+    private func finish(_ i: Int, of id: Turn.ID, _ state: ActionState) {
+        update(id) { $0.actions[i] = state }
+        switch state {
+        case .done(let text, _): announce("Done. \(text)")
+        case .failed(let text): announce(text)
+        default: break
+        }
+    }
+
+    private func execute(_ p: HarmonyProposal, of id: Turn.ID) {
+        guard let api = session.api, turns.first(where: { $0.id == id })?.acting == false else { return }
         focused = false
-        turn.wrappedValue.acting = true
-        defer { turn.wrappedValue.acting = false }
-        do {
-            let r: HarmonyReply = try await api.post("harmony/execute", json: ["proposal": p])
-            turn.wrappedValue.done = r.answer
-            mood = .found
-            Haptics.success()
-            Push.shared.dataChanged()
-        } catch {
-            session.handle(error)
-            turn.wrappedValue.failed = error.localizedDescription
+        update(id) { $0.acting = true }
+        Task {
+            defer { update(id) { $0.acting = false } }
+            do {
+                let r: HarmonyReply = try await api.post("harmony/execute", json: ["proposal": p])
+                if r.isError || r.intent == "error" {
+                    update(id) { $0.refused = r.answer }
+                    announce(r.answer)
+                } else {
+                    update(id) { $0.done = r.answer }
+                    mood = .found
+                    Haptics.success()
+                    announce("Done. \(r.answer)")
+                    Push.shared.dataChanged()
+                }
+            } catch {
+                session.handle(error)
+                update(id) { $0.refused = why(error) }
+                announce(why(error))
+            }
+        }
+    }
+}
+
+/// The blank slip while an answer is being worked out, and the way to stop it.
+private struct Waiting: View {
+    let cancel: () -> Void
+    @State private var long = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Looking through the ledger…")
+                    .font(Typeface.body(15))
+                    .foregroundStyle(Palette.ink2)
+            }
+            if long {
+                Text("Still looking. Some questions take up to a minute.")
+                    .font(Typeface.body(13))
+                    .foregroundStyle(Palette.ink3)
+            }
+            SlipRule()
+            Button(action: cancel) {
+                Text("Cancel")
+                    .font(Typeface.body(16, .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .slip()
+        .task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { long = true }
         }
     }
 }
@@ -353,57 +553,5 @@ private struct Note: View {
                     .frame(width: 44, height: 13)
                     .offset(y: -5)
             }
-    }
-}
-
-nonisolated struct HarmonyReply: Decodable, Sendable {
-    struct Detail: Decodable, Sendable {
-        let label: String
-        let amountMinor: String
-    }
-    let intent: String
-    let answer: String
-    let detail: [Detail]?
-    let describe: String?
-    let propose: HarmonyProposal?
-}
-
-/// A proposal, kept whole so it goes back to the server exactly as it came.
-nonisolated struct HarmonyProposal: Codable, Sendable {
-    let intent: String
-    let target: String?
-    private let raw: [String: JSONValue]
-
-    init(from decoder: Decoder) throws {
-        raw = try [String: JSONValue](from: decoder)
-        intent = raw["intent"]?.string ?? ""
-        target = raw["target"]?.string
-    }
-
-    func encode(to encoder: Encoder) throws { try raw.encode(to: encoder) }
-}
-
-nonisolated enum JSONValue: Codable, Sendable {
-    case string(String), number(Double), bool(Bool), null
-
-    var string: String? { if case .string(let s) = self { s } else { nil } }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.singleValueContainer()
-        if c.decodeNil() { self = .null }
-        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
-        else if let n = try? c.decode(Double.self) { self = .number(n) }
-        else { self = .string(try c.decode(String.self)) }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.singleValueContainer()
-        switch self {
-        case .string(let s): try c.encode(s)
-        case .number(let n):
-            if n.rounded() == n, abs(n) < 1e15 { try c.encode(Int(n)) } else { try c.encode(n) }
-        case .bool(let b): try c.encode(b)
-        case .null: try c.encodeNil()
-        }
     }
 }
