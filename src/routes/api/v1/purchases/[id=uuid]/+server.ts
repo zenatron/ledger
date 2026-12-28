@@ -99,9 +99,19 @@ export const GET: RequestHandler = (event) =>
 		};
 	});
 
+/** Actions that decide on a request, so they need what /approve and /deny need. */
+const DECIDES = new Set(['overrideDenial']);
+
 export const POST: RequestHandler = (event) =>
-	api(event, 'write', (ctx) =>
-		runAction(
+	api(event, 'write', async (ctx) => {
+		const body = (await event.request
+			.clone()
+			.json()
+			.catch(() => null)) as { action?: unknown } | null;
+		if (DECIDES.has(String(body?.action)) && !ctx.authed.scopes.includes('approve')) {
+			return apiError(403, 'forbidden', 'This token lacks the "approve" scope');
+		}
+		return runAction(
 			ctx,
 			event.request,
 			detail.actions,
@@ -124,5 +134,5 @@ export const POST: RequestHandler = (event) =>
 				'removeImage'
 			],
 			{ id: event.params.id }
-		)
-	);
+		);
+	});

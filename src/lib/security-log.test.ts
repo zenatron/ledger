@@ -12,6 +12,7 @@ describe('deviceLabel', () => {
 	it('names the device and browser', () => {
 		expect(deviceLabel(IPHONE_27_0)).toBe('iPhone · Safari 27.0');
 		expect(deviceLabel(MAC_CHROME)).toBe('Mac · Chrome 152');
+		expect(deviceLabel('Ledger/1 CFNetwork/3860.300.31 Darwin/27.3.0')).toBe('iPhone · Ledger app');
 		expect(deviceLabel(null)).toBe('Unknown device');
 	});
 });
@@ -64,7 +65,7 @@ describe('describeEvent', () => {
 				targetName: null,
 				detail: { flag: 'bucketChargesSkipApproval', value: true }
 			})
-		).toBe('Phil turned on bucketChargesSkipApproval');
+		).toBe('Phil turned on bucket charges skipping approval');
 		expect(
 			describeEvent({
 				action: 'workspace.settings_changed',
@@ -72,6 +73,6 @@ describe('describeEvent', () => {
 				targetName: null,
 				detail: { inviteTtlDays: { from: 7, to: 30 } }
 			})
-		).toBe('Phil changed inviteTtlDays');
+		).toBe('Phil changed how long invite codes last');
 	});
 });

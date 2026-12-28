@@ -1,6 +1,7 @@
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '$lib/db/types';
+import { openSecret } from '$lib/server/secrets';
 import { apiToken, workspace, workspaceMember, user } from '$lib/db/schema';
 
 /**
@@ -160,7 +161,10 @@ export async function authenticateToken(
 	return {
 		tokenId: hit.token.id,
 		scopes: hit.token.scopes as ApiScope[],
-		workspace: hit.workspace,
+		// Opened here as hooks.server.ts opens it for a browser session. Left sealed,
+		// the ciphertext went to the model's host as the key, and a save from the
+		// phone sealed it a second time.
+		workspace: { ...hit.workspace, aiApiKey: openSecret(hit.workspace.aiApiKey) },
 		member: hit.member,
 		user: hit.user
 	};

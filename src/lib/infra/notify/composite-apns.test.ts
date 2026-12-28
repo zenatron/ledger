@@ -3,7 +3,7 @@
  * registered phone with Approve/Deny attached, the "Push" switch turns it off,
  * a revoked sign-in stops it, and a dead token is pruned.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { makeTestDb, seedWorkspace, type TestDb } from '$lib/repo/_test/harness';
 import { notificationPref, apnsDevice, apiToken } from '$lib/db/schema';
 import { createToken } from '$lib/server/repo/api-tokens';
@@ -12,6 +12,8 @@ import { uuidv7 } from '$lib/infra/id/uuidv7';
 import { systemClock } from '$lib/infra/time/system-clock';
 import { createCompositeNotifier } from './composite';
 import type { ApnsSender } from './apns';
+
+vi.mock('$lib/server/env', () => ({ getEnv: () => ({}) }));
 
 let h: TestDb | undefined;
 afterEach(async () => {

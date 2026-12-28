@@ -14,6 +14,8 @@ export interface LogEntry {
  *  devices apart at a glance, not a fingerprint. */
 export function deviceLabel(ua: string | null | undefined): string {
 	if (!ua) return 'Unknown device';
+	// The iPhone app, whose requests carry the system's own string.
+	if (/^Ledger\/\S+ CFNetwork\//.test(ua)) return 'iPhone · Ledger app';
 	const os = /iPhone/.test(ua)
 		? 'iPhone'
 		: /iPad/.test(ua)
@@ -60,6 +62,28 @@ export function isDeviceMismatch(
 const obj = (d: unknown): Record<string, unknown> =>
 	d && typeof d === 'object' ? (d as Record<string, unknown>) : {};
 
+/** Settings as the settings pages name them; the log stores column names. */
+const SETTING: Record<string, string> = {
+	staleAfterHours: 'when a waiting request goes stale',
+	reapprovalThresholdPct: 'when a purchase needs approval again',
+	maxSealDays: 'how long gifts can stay hidden',
+	budgetAlertPct: 'when budget alerts are sent',
+	budgetAlertCooldownHours: 'how often budget alerts repeat',
+	recentDeleteHours: 'how long purchases can be deleted',
+	maxNudges: 'how many reminders a request gets',
+	inviteTtlDays: 'how long invite codes last',
+	recurringCatchupMax: 'how many missed charges are caught up',
+	bucketChargesSkipApproval: 'bucket charges skipping approval',
+	settleUpEnabled: 'settle up',
+	uniqueCategories: 'unique categories',
+	billImportEnabled: 'reading bills and receipts',
+	barcodeEnabled: 'barcode scanning',
+	locationEnabled: 'places',
+	keepStatementFiles: 'keeping statement files',
+	safeToSpendAlertsEnabled: 'Safe to Spend alerts'
+};
+const setting = (k: unknown) => SETTING[String(k)] ?? String(k);
+
 export function describeEvent(e: LogEntry): string {
 	const who = e.actorName ?? 'Someone';
 	const whom = e.targetName ?? 'a member';
@@ -95,8 +119,8 @@ export function describeEvent(e: LogEntry): string {
 			return `${who} turned off ntfy notifications`;
 		case 'workspace.settings_changed':
 			return 'flag' in d
-				? `${who} turned ${d.value ? 'on' : 'off'} ${d.flag}`
-				: `${who} changed ${Object.keys(d).join(', ')}`;
+				? `${who} turned ${d.value ? 'on' : 'off'} ${setting(d.flag)}`
+				: `${who} changed ${Object.keys(d).map(setting).join(', ')}`;
 		case 'workspace.deleted':
 			return `${who} deleted workspace “${d.name}”`;
 		case 'bank.connected':

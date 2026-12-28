@@ -1,6 +1,6 @@
 /**
  * GET — the security log, owner-only, exactly as Settings → Security Log
- * reads it: this workspace's events and its members' account events, merged.
+ * reads it (addresses and devices included, hence the `admin` scope): this workspace's events and its members' account events, merged.
  */
 import { listMembers } from '$lib/repo/workspaces';
 import {
@@ -14,7 +14,7 @@ import type { RequestHandler } from './$types';
 const LIMIT = 200;
 
 export const GET: RequestHandler = (event) =>
-	api(event, 'read', async (ctx) => {
+	api(event, 'admin', async (ctx) => {
 		if (ctx.authed.member.role !== 'owner') {
 			return apiError(403, 'forbidden', 'Only an owner can view the security log');
 		}
